@@ -40,5 +40,14 @@ public class DoublePowerRouteTest {
         DoublePowerRoute r = new DoublePowerRoute(); r.configure(true,"wallet"); int token=r.accept(1000);
         r.configure(true,"wallet"); assertTrue(r.current(token));
     }
+    @Test public void lockScreenWalletUsesQuickdrawWithoutLauncherCategory() {
+        assertEquals(DoublePowerRoute.WALLET_QUICKDRAW_ACTION, DoublePowerRoute.preferredAction(DoublePowerRoute.WALLET, true));
+        assertFalse(DoublePowerRoute.needsLauncherCategory(DoublePowerRoute.WALLET, DoublePowerRoute.WALLET_QUICKDRAW_ACTION));
+        assertEquals("android.intent.action.MAIN", DoublePowerRoute.preferredAction(DoublePowerRoute.WALLET, false));
+        assertTrue(DoublePowerRoute.needsLauncherCategory(DoublePowerRoute.WALLET, "android.intent.action.MAIN"));
+        assertEquals("android.media.action.STILL_IMAGE_CAMERA_SECURE", DoublePowerRoute.preferredAction(DoublePowerRoute.CAMERA, true));
+        assertEquals("android.media.action.STILL_IMAGE_CAMERA", DoublePowerRoute.preferredAction(DoublePowerRoute.CAMERA, false));
+        assertFalse(DoublePowerRoute.needsLauncherCategory(DoublePowerRoute.CAMERA, "android.media.action.STILL_IMAGE_CAMERA"));
+    }
     @Test(expected=IllegalArgumentException.class) public void unknownTargetRejected() { new DoublePowerRoute().configure(true,"arbitrary"); }
 }

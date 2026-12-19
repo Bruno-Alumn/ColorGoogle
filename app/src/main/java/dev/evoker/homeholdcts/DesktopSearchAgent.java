@@ -205,8 +205,8 @@ public final class DesktopSearchAgent {
                 queries.resolve(true);
                 cameraQueries = queries;
             } else {
-                resolvePowerTarget(target, false);
-                if (DoublePowerRoute.CAMERA.equals(target)) resolvePowerTarget(target, true);
+                resolvePowerLaunch(target, false);
+                if (DoublePowerRoute.CAMERA.equals(target)) resolvePowerLaunch(target, true);
             }
             // Verify the secure state API now, before any OEM request can be blocked.
             keyguardLocked();
@@ -460,23 +460,50 @@ public final class DesktopSearchAgent {
 
     private static boolean keyguardLocked() throws Exception { return ShellCamera.locked(); }
 
-    private static String powerAction(String target, boolean locked) {
-        return DoublePowerRoute.WALLET.equals(target) ? Intent.ACTION_MAIN
-                : (locked ? "android.media.action.STILL_IMAGE_CAMERA_SECURE" : "android.media.action.STILL_IMAGE_CAMERA");
+    private static final class ResolvedPowerLaunch {
+        final String action;
+        final String category;
+        final String component;
+        ResolvedPowerLaunch(String action, String category, String component) {
+            this.action = action;
+            this.category = category;
+            this.component = component;
+        }
     }
 
-    private static String resolvePowerTarget(String target, boolean locked) throws Exception {
-        String pkg = DoublePowerRoute.WALLET.equals(target) ? "com.google.android.apps.walletnfcrel" : "com.oplus.camera";
+    private static String resolvePackageActivity(String pkg, String action, String category) throws Exception {
         java.util.ArrayList<String> args = new java.util.ArrayList<>(java.util.Arrays.asList(
-                "/system/bin/cmd", "package", "resolve-activity", "--brief", "--user", "0", "-a", powerAction(target, locked), "-p", pkg));
-        if (DoublePowerRoute.WALLET.equals(target)) { args.add("-c"); args.add(Intent.CATEGORY_LAUNCHER); }
+                "/system/bin/cmd", "package", "resolve-activity", "--brief", "--user", "0", "-a", action, "-p", pkg));
+        if (category != null) { args.add("-c"); args.add(category); }
         String out = BoundedDiagnosticCommand.run(3000, 8192, args.toArray(new String[0]));
         for (String line : out.split("\\n")) {
             String candidate = line.trim();
             android.content.ComponentName component = android.content.ComponentName.unflattenFromString(candidate);
             if (component != null && pkg.equals(component.getPackageName())) return candidate;
         }
-        throw new IllegalStateException("No available activity in " + pkg);
+        return null;
+    }
+
+    private static ResolvedPowerLaunch resolvePowerLaunch(String target, boolean locked) throws Exception {
+        if (DoublePowerRoute.WALLET.equals(target)) {
+            if (locked) {
+                String quickdraw = resolvePackageActivity(DoublePowerRoute.WALLET_PACKAGE,
+                        DoublePowerRoute.WALLET_QUICKDRAW_ACTION, null);
+                if (quickdraw != null) {
+                    return new ResolvedPowerLaunch(DoublePowerRoute.WALLET_QUICKDRAW_ACTION, null, quickdraw);
+                }
+            }
+            String main = resolvePackageActivity(DoublePowerRoute.WALLET_PACKAGE,
+                    Intent.ACTION_MAIN, Intent.CATEGORY_LAUNCHER);
+            if (main != null) {
+                return new ResolvedPowerLaunch(Intent.ACTION_MAIN, Intent.CATEGORY_LAUNCHER, main);
+            }
+            throw new IllegalStateException("No available activity in " + DoublePowerRoute.WALLET_PACKAGE);
+        }
+        String action = DoublePowerRoute.preferredAction(target, locked);
+        String cam = resolvePackageActivity(DoublePowerRoute.CAMERA_PACKAGE, action, null);
+        if (cam != null) return new ResolvedPowerLaunch(action, null, cam);
+        throw new IllegalStateException("No available activity in " + DoublePowerRoute.CAMERA_PACKAGE);
     }
 
     private void launchDoublePower(int epoch, int token, String target, long received) {
@@ -498,15 +525,26 @@ public final class DesktopSearchAgent {
             if (timing != null) timing.begin("keyguard");
             boolean locked = keyguardLocked();
             if (timing != null) { timing.locked(locked); timing.begin("resolve"); }
-            String component = camera && BuildConfig.CAMERA_BINDER_QUERIES
-                    ? queries.resolve(locked) : resolvePowerTarget(target, locked);
+            ResolvedPowerLaunch launch = camera && BuildConfig.CAMERA_BINDER_QUERIES
+                    ? new ResolvedPowerLaunch(DoublePowerRoute.preferredAction(target, locked), null, queries.resolve(locked))
+                    : resolvePowerLaunch(target, locked);
             if (timing != null) timing.end();
-            java.util.ArrayList<String> args = new java.util.ArrayList<>(java.util.Arrays.asList(
-                    "/system/bin/am", "start", "-W", "--user", "0", "-a", powerAction(target, locked), "-n", component));
-            if (DoublePowerRoute.WALLET.equals(target)) { args.add("-c"); args.add(Intent.CATEGORY_LAUNCHER); }
             if (!lifecycle.dispatch(epoch) || !doublePower.current(token)) return;
             if (timing != null) timing.begin("recheck");
-            if (keyguardLocked() != locked) throw new IllegalStateException("Keyguard state changed during launch preparation");
+            boolean lockedNow = keyguardLocked();
+            if (lockedNow != locked) {
+                if (camera) throw new IllegalStateException("Keyguard state changed during launch preparation");
+                if (lockedNow) {
+                    // Phone locked mid-preparation: switch to lock-screen QUICKDRAW so Wallet isn't trapped behind keyguard.
+                    launch = resolvePowerLaunch(target, true);
+                    locked = true;
+                }
+                // If locked -> unlocked (e.g. side fingerprint sensor unlocked during double-press),
+                // keep the resolved QUICKDRAW launch which also works cleanly unlocked.
+            }
+            java.util.ArrayList<String> args = new java.util.ArrayList<>(java.util.Arrays.asList(
+                    "/system/bin/am", "start", "-W", "--user", "0", "-a", launch.action, "-n", launch.component));
+            if (launch.category != null) { args.add("-c"); args.add(launch.category); }
             if (timing != null) timing.begin("launch");
             String out = BoundedDiagnosticCommand.run(8000, 16384, args.toArray(new String[0]));
             if (timing != null) { timing.end(); timing.commandResult(out); }
@@ -517,7 +555,8 @@ public final class DesktopSearchAgent {
             // Finish timing before persistent logging: log I/O is not launch/display time.
             timingLine = timing == null ? null : timing.finish(outcome);
             if (timingLine != null) AgentDiagnostics.shell(timingLine);
-            AgentDiagnostics.shell("DOUBLE_POWER_REQUEST_ACCEPTED target=" + target + " locked=" + locked);
+            AgentDiagnostics.shell("DOUBLE_POWER_REQUEST_ACCEPTED target=" + target + " locked=" + locked
+                    + " action=" + launch.action);
         } catch (Exception e) {
             outcome = "FAILED";
             if (timing != null) AgentDiagnostics.shell(timing.finish(outcome));

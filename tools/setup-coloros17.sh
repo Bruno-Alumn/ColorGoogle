@@ -34,9 +34,10 @@ echo "== Granting READ_LOGS, WRITE_SECURE_SETTINGS, and overlay permission..."
 echo "== Enabling instant boot notification listener..."
 "$ADB" shell cmd notification allow_listener "$PKG/$PKG.BootNotificationListener"
 
-echo "== Setting Google/Gemini as default assistant and voice_interaction_service..."
+echo "== Setting Google/Gemini as default assistant, voice_interaction_service, and Autofill..."
 "$ADB" shell settings --user 0 put secure assistant "$ASSISTANT"
 "$ADB" shell settings --user 0 put secure voice_interaction_service "$ASSISTANT"
+"$ADB" shell settings --user 0 put secure autofill_service "com.google.android.gms/com.google.android.gms.autofill.service.AutofillService" || true
 
 echo "== Disabling 7-day ADB pairing authorization timeout..."
 "$ADB" shell settings put global adb_allowed_connection_time 0

@@ -27,6 +27,13 @@ public class DebugNagFilterTest {
         assertEquals(DebugNagFilter.Action.NONE, DebugNagFilter.classify(
                 "com.android.systemui", 10005, true,
                 "Charging this device via USB", "Tap for more options"));
+        assertEquals(DebugNagFilter.Action.SNOOZE, DebugNagFilter.classify(
+                "android", 0, true,
+                "ColorGoogle is displaying over other apps",
+                "If you don't want ColorGoogle to use this feature, tap to open settings."));
+        assertEquals(DebugNagFilter.Action.NONE, DebugNagFilter.classify(
+                "android", 0, true,
+                "SomeOtherApp is displaying over other apps", "Tap to open settings."));
     }
 
     @Test public void neverTouchesUserApps() {

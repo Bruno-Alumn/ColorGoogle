@@ -36,11 +36,18 @@ final class DebugNagFilter {
                 || "com.android.settings".equals(pkg)
                 || "android".equals(pkg)
                 || "com.oplus.battery".equals(pkg)) {
-            if (matchesDebugKeyword(combined)) {
+            if (matchesDebugKeyword(combined) || matchesSelfOverlayAlert(pkg, combined)) {
                 return ongoing ? Action.SNOOZE : Action.CANCEL;
             }
         }
         return Action.NONE;
+    }
+
+    private static boolean matchesSelfOverlayAlert(String pkg, String s) {
+        if (!"android".equals(pkg)) return false;
+        return (s.contains("colorgoogle") || s.contains("homeholdcts"))
+                && (s.contains("displaying over other apps") || s.contains("在其他应用上层显示")
+                || s.contains("悬浮窗"));
     }
 
     private static boolean matchesDebugKeyword(String s) {

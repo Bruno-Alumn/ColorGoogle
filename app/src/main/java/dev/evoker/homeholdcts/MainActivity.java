@@ -1350,7 +1350,7 @@ protected void onStop() {
         dechinaBody.addView(settingSwitchRow(
                 0,
                 "Hide debug & developer nags",
-                "Auto-dismisses USB debugging, Developer options & auto-launch warnings",
+                "Auto-dismisses USB debugging, Developer options, auto-launch & overlay alerts",
                 hideDebugNags));
 
         dechinaStatus = text("Checking ColorOS CN redirects…", 12, onSurfaceVariant, Typeface.NORMAL);
@@ -1359,6 +1359,25 @@ protected void onStop() {
 
         dechina.addView(dechinaBody);
         root.addView(dechina, margins(0, 0, 0, 18));
+
+        // 0b. Quick Settings power tiles
+        root.addView(sectionLabel("QUICK SETTINGS TILES"), margins(6, 0, 6, 8));
+        MaterialCardView qsCard = sectionCard();
+        LinearLayout qsBody = sectionBody();
+        qsBody.addView(supporting("Add 1-tap controls straight to your Quick Settings shade. Caffeinate auto-resets when you lock the screen."),
+                margins(0, 0, 0, 12));
+        LinearLayout qsRow = weightedButtonRow();
+        MaterialButton addCaffeine = filledTonalButton("Add Caffeinate");
+        addCaffeine.setOnClickListener(v -> requestAddQsTile(
+                CaffeinateTileService.class, "Caffeinate", R.drawable.ic_qs_caffeinate));
+        MaterialButton addTailscale = filledTonalButton("Add Tailscale");
+        addTailscale.setOnClickListener(v -> requestAddQsTile(
+                TailscaleTileService.class, "Tailscale", R.drawable.ic_qs_tailscale));
+        qsRow.addView(addCaffeine, weightedButtonParams(0));
+        qsRow.addView(addTailscale, weightedButtonParams(8));
+        qsBody.addView(qsRow);
+        qsCard.addView(qsBody);
+        root.addView(qsCard, margins(0, 0, 0, 18));
 
         // 1. Feedback & timing
         root.addView(sectionLabel("FEEDBACK & TIMING"), margins(6, 0, 6, 8));
@@ -5453,6 +5472,31 @@ private void syncWatcherPrefs() {
             data,
             false);
 }
+
+    private void requestAddQsTile(Class<?> serviceClass, String label, int iconRes) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                android.app.StatusBarManager sbm = getSystemService(android.app.StatusBarManager.class);
+                if (sbm != null) {
+                    sbm.requestAddTileService(
+                            new ComponentName(this, serviceClass),
+                            label,
+                            android.graphics.drawable.Icon.createWithResource(this, iconRes),
+                            getMainExecutor(),
+                            result -> {
+                                String msg = result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
+                                        ? label + " tile added to Quick Settings."
+                                        : result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                                        ? label + " tile is already in Quick Settings."
+                                        : "You can also add " + label + " from the Quick Settings editor.";
+                                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                            });
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
+        Toast.makeText(this, "Pull down Quick Settings → Edit tiles to add " + label + ".", Toast.LENGTH_LONG).show();
+    }
 
     private void setLogSessionRecoveryTileEnabled(boolean enabled) {
         try {

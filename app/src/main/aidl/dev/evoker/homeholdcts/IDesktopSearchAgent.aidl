@@ -8,4 +8,6 @@ interface IDesktopSearchAgent {
     void setWakeListener(IAdbWakeListener listener);
     void shutdown();
     Bundle setDoublePower(boolean enabled, String target);
+    Bundle setOemRedirect(boolean enabled);
+    Bundle applyDechina(boolean westernNotifs, boolean silenceAds);
 }

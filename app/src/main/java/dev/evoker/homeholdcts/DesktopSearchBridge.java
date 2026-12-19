@@ -38,6 +38,12 @@ public final class DesktopSearchBridge extends ContentProvider {
                         .getBoolean(DoublePowerRoute.PREF_ENABLED, false));
                 out.putString("doublePowerTarget", getContext().getSharedPreferences(MainActivity.PREFS, 0)
                         .getString(DoublePowerRoute.PREF_TARGET, DoublePowerRoute.WALLET));
+                out.putBoolean("oemRedirectRequested", getContext().getSharedPreferences(MainActivity.PREFS, 0)
+                        .getBoolean(OemRedirectRoute.PREF_ENABLED, true));
+                out.putBoolean("westernNotifsRequested", getContext().getSharedPreferences(MainActivity.PREFS, 0)
+                        .getBoolean(OemRedirectRoute.PREF_WESTERN_NOTIFS, true));
+                out.putBoolean("silenceAdsRequested", getContext().getSharedPreferences(MainActivity.PREFS, 0)
+                        .getBoolean(OemRedirectRoute.PREF_SILENCE_ADS, true));
             } else if ("remember_controller".equals(method)) {
                 lastController = extras == null ? null : extras.getBinder("controller");
                 lastControllerIdentity = extras == null ? "" : extras.getString("identity", "");

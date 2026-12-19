@@ -45,6 +45,12 @@ public final class DesktopSearchAgent {
     private final DoublePowerRoute doublePower = new DoublePowerRoute();
     private volatile String doublePowerError = "";
     private volatile int doublePowerRequests;
+    private final OemRedirectRoute oemRedirect = new OemRedirectRoute();
+    private volatile String defaultBrowserPkg = "";
+    private volatile boolean playStoreAvailable;
+    private volatile int oemRedirectCount;
+    private volatile int westernAppsProtected;
+    private volatile String dechinaError = "";
     private final java.util.concurrent.atomic.AtomicInteger cameraAttempts = new java.util.concurrent.atomic.AtomicInteger();
     private volatile CameraQueries cameraQueries;
     private volatile long lastPowerObservation;
@@ -110,6 +116,17 @@ public final class DesktopSearchAgent {
                             launches.execute(() -> { if (lifecycle.dispatch(epoch)) launchGoogle(); });
                         }
                     }
+                    if (result == 1 && connected && oemRedirect.enabled() && intent != null) {
+                        OemRedirectRoute.Redirect redirect = OemRedirectRoute.classify(
+                                pkg, intent.getAction(), intent.getDataString());
+                        if (redirect != null && canFulfillOemRedirect(redirect)) {
+                            result = 0;
+                            if (oemRedirect.accept(SystemClock.elapsedRealtime())) {
+                                AgentDiagnostics.shell("OEM_REDIRECT_BLOCK kind=" + redirect.kind.name());
+                                launches.execute(() -> { if (lifecycle.dispatch(epoch)) launchOemRedirect(redirect); });
+                            }
+                        }
+                    }
                 } else if (code == 4 || code == 5) result = 0;
                 else if (code == 6) result = -1;
                 // Resumes are allowed; crash/ANR callbacks retain normal system handling.
@@ -159,6 +176,7 @@ public final class DesktopSearchAgent {
                     enabled = false;
                     controllerInstalled = false;
                     doublePower.configure(false, doublePower.target());
+                    oemRedirect.configure(false);
                     doublePowerError = "Another debugging monitor replaced the controller";
                     error = "Another debugging monitor replaced the controller; disable that monitor before enabling again";
                 }
@@ -183,6 +201,12 @@ public final class DesktopSearchAgent {
         b.putString("wakeError", wakeError);
         b.putInt("redirects", redirects);
         b.putLong("lastTrigger", lastTrigger);
+        b.putBoolean("oemRedirectEnabled", oemRedirect.enabled());
+        b.putString("defaultBrowserPkg", defaultBrowserPkg);
+        b.putBoolean("playStoreAvailable", playStoreAvailable);
+        b.putInt("oemRedirectCount", oemRedirectCount);
+        b.putInt("westernAppsProtected", westernAppsProtected);
+        b.putString("dechinaError", dechinaError);
         assistantDiagnostics.addTo(b);
         return b;
     }
@@ -190,8 +214,149 @@ public final class DesktopSearchAgent {
     private synchronized void enable(boolean value) throws Exception {
         if (value == enabled) return;
         if (value) closeOldSearchTasks();
-        ensureController(DoublePowerRoute.needsController(value, doublePower.enabled()));
+        ensureController(OemRedirectRoute.needsController(value, doublePower.enabled(), oemRedirect.enabled()));
         enabled = value;
+    }
+
+    private synchronized void configureOemRedirect(boolean value, int epoch) throws Exception {
+        if (!lifecycle.dispatch(epoch)) throw new IllegalStateException("Stale agent connection");
+        if (value) {
+            refreshOemRedirectTargets();
+        }
+        if (!lifecycle.dispatch(epoch)) throw new IllegalStateException("Connection ended during OEM redirect setup");
+        ensureController(OemRedirectRoute.needsController(enabled, doublePower.enabled(), value));
+        oemRedirect.configure(value);
+        dechinaError = "";
+        AgentDiagnostics.shell("OEM_REDIRECT_CONFIG enabled=" + value + " browser=" + defaultBrowserPkg
+                + " play=" + playStoreAvailable);
+    }
+
+    private void refreshOemRedirectTargets() {
+        String browser = "";
+        try {
+            String out = BoundedDiagnosticCommand.run(3000, 4096,
+                    "/system/bin/cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                    "-a", Intent.ACTION_VIEW, "-d", "https://example.com");
+            for (String line : out.split("\\n")) {
+                android.content.ComponentName cn = android.content.ComponentName.unflattenFromString(line.trim());
+                if (cn != null && !cn.getPackageName().isEmpty()
+                        && !"android".equals(cn.getPackageName())
+                        && !OemRedirectRoute.OEM_BROWSER.equals(cn.getPackageName())) {
+                    browser = cn.getPackageName();
+                    break;
+                }
+            }
+        } catch (Exception ignored) {}
+        defaultBrowserPkg = browser;
+
+        boolean hasPlay = false;
+        try {
+            String out = BoundedDiagnosticCommand.run(3000, 4096,
+                    "/system/bin/cmd", "package", "path", "--user", "0", OemRedirectRoute.PLAY_STORE);
+            hasPlay = out != null && out.contains("package:");
+        } catch (Exception ignored) {}
+        playStoreAvailable = hasPlay;
+    }
+
+    private boolean canFulfillOemRedirect(OemRedirectRoute.Redirect redirect) {
+        if (redirect.kind == OemRedirectRoute.Kind.BROWSER) {
+            String b = defaultBrowserPkg;
+            return b != null && !b.isEmpty() && !OemRedirectRoute.OEM_BROWSER.equals(b);
+        }
+        return playStoreAvailable;
+    }
+
+    private void launchOemRedirect(OemRedirectRoute.Redirect redirect) {
+        try {
+            java.util.ArrayList<String> args = new java.util.ArrayList<>();
+            args.add("/system/bin/am");
+            args.add("start");
+            args.add("--user");
+            args.add("0");
+            if (redirect.kind == OemRedirectRoute.Kind.BROWSER) {
+                String pkg = defaultBrowserPkg;
+                if (pkg == null || pkg.isEmpty() || OemRedirectRoute.OEM_BROWSER.equals(pkg)) return;
+                if (redirect.uri != null) {
+                    args.add("-a"); args.add(Intent.ACTION_VIEW);
+                    args.add("-d"); args.add(redirect.uri);
+                    args.add("-p"); args.add(pkg);
+                } else {
+                    String comp = resolvePackageActivity(pkg, Intent.ACTION_MAIN, Intent.CATEGORY_LAUNCHER);
+                    if (comp == null) return;
+                    args.add("-a"); args.add(Intent.ACTION_MAIN);
+                    args.add("-c"); args.add(Intent.CATEGORY_LAUNCHER);
+                    args.add("-n"); args.add(comp);
+                }
+            } else {
+                if (!playStoreAvailable) return;
+                if (redirect.uri != null) {
+                    args.add("-a"); args.add(Intent.ACTION_VIEW);
+                    args.add("-d"); args.add(redirect.uri);
+                    args.add("-p"); args.add(OemRedirectRoute.PLAY_STORE);
+                } else {
+                    String comp = resolvePackageActivity(OemRedirectRoute.PLAY_STORE,
+                            Intent.ACTION_MAIN, Intent.CATEGORY_LAUNCHER);
+                    if (comp == null) return;
+                    args.add("-a"); args.add(Intent.ACTION_MAIN);
+                    args.add("-c"); args.add(Intent.CATEGORY_LAUNCHER);
+                    args.add("-n"); args.add(comp);
+                }
+            }
+            BoundedDiagnosticCommand.run(5000, 8192, args.toArray(new String[0]));
+            oemRedirectCount++;
+            dechinaError = "";
+            AgentDiagnostics.shell("OEM_REDIRECT_DONE kind=" + redirect.kind.name() + " count=" + oemRedirectCount);
+        } catch (Exception e) {
+            dechinaError = "Redirect failed: " + e.getClass().getSimpleName();
+            AgentDiagnostics.shell("OEM_REDIRECT_FAILED " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void runDechinaTasks(boolean westernNotifs, boolean silenceAds) {
+        if (westernNotifs) {
+            int count = 0;
+            try {
+                String installed = BoundedDiagnosticCommand.run(4000, 65536,
+                        "/system/bin/cmd", "package", "list", "packages", "--user", "0", "-e");
+                for (String pkg : ColorOsDechina.WESTERN_NOTIFICATION_APPS) {
+                    if (installed != null && installed.contains("package:" + pkg + "\n")
+                            || (installed != null && installed.endsWith("package:" + pkg))) {
+                        try {
+                            BoundedDiagnosticCommand.run(2000, 2048,
+                                    "/system/bin/dumpsys", "deviceidle", "whitelist", "+" + pkg);
+                            BoundedDiagnosticCommand.run(2000, 2048,
+                                    "/system/bin/am", "set-standby-bucket", pkg, "active");
+                            count++;
+                        } catch (Exception ignored) {}
+                    }
+                }
+                for (String bloat : ColorOsDechina.REMOVE_FROM_DOZE_BLOAT) {
+                    try {
+                        BoundedDiagnosticCommand.run(2000, 2048,
+                                "/system/bin/dumpsys", "deviceidle", "whitelist", "-" + bloat);
+                    } catch (Exception ignored) {}
+                }
+                westernAppsProtected = count;
+                AgentDiagnostics.shell("DECHINA_WESTERN_NOTIFS protected=" + count);
+            } catch (Exception e) {
+                dechinaError = "Notification whitelist failed: " + e.getClass().getSimpleName();
+            }
+        }
+        if (silenceAds) {
+            for (String key : ColorOsDechina.SECURE_AD_KEYS) {
+                try {
+                    BoundedDiagnosticCommand.run(2000, 1024,
+                            "/system/bin/settings", "put", "secure", key, "0");
+                } catch (Exception ignored) {}
+            }
+            for (String key : ColorOsDechina.SYSTEM_AD_KEYS) {
+                try {
+                    BoundedDiagnosticCommand.run(2000, 1024,
+                            "/system/bin/settings", "put", "system", key, "0");
+                } catch (Exception ignored) {}
+            }
+            AgentDiagnostics.shell("DECHINA_SILENCE_ADS applied");
+        }
     }
 
     private synchronized void configureDoublePower(boolean value, String target, int epoch) throws Exception {
@@ -213,7 +378,7 @@ public final class DesktopSearchAgent {
             closeOldWalletTasks();
         }
         if (!lifecycle.dispatch(epoch)) throw new IllegalStateException("Connection ended during configuration");
-        ensureController(DoublePowerRoute.needsController(enabled, value));
+        ensureController(OemRedirectRoute.needsController(enabled, value, oemRedirect.enabled()));
         if (!lifecycle.dispatch(epoch)) throw new IllegalStateException("Connection ended during controller activation");
         doublePower.configure(value, target);
         doublePowerError = "";
@@ -272,6 +437,22 @@ public final class DesktopSearchAgent {
                     doublePowerError = "Configuration failed: " + e.getClass().getSimpleName() + ": " + e.getMessage();
                     AgentDiagnostics.shell("DOUBLE_POWER_CONFIG_FAILED " + e.getClass().getSimpleName());
                 }
+                return status();
+            }
+            @Override public Bundle setOemRedirect(boolean value) {
+                verify();
+                if (!lifecycle.dispatch(epoch)) throw new IllegalStateException("Agent is reconnecting");
+                try { configureOemRedirect(value, epoch); }
+                catch (Exception e) {
+                    dechinaError = "OEM redirect failed: " + e.getClass().getSimpleName();
+                    AgentDiagnostics.shell("OEM_REDIRECT_CONFIG_FAILED " + e.getClass().getSimpleName());
+                }
+                return status();
+            }
+            @Override public Bundle applyDechina(boolean westernNotifs, boolean silenceAds) {
+                verify();
+                if (!lifecycle.dispatch(epoch)) throw new IllegalStateException("Agent is reconnecting");
+                runDechinaTasks(westernNotifs, silenceAds);
                 return status();
             }
             @Override public void setWakeListener(IAdbWakeListener listener) {
@@ -360,6 +541,18 @@ public final class DesktopSearchAgent {
             doublePowerError = "Double-power unavailable: " + e.getClass().getSimpleName() + ": " + e.getMessage();
             AgentDiagnostics.shell("DOUBLE_POWER_ATTACH_FAILED " + e.getClass().getSimpleName());
         }
+        try { configureOemRedirect(desktop.getBoolean("oemRedirectRequested", true), epoch); }
+        catch (Exception e) {
+            dechinaError = "OEM redirect unavailable: " + e.getClass().getSimpleName();
+            AgentDiagnostics.shell("OEM_REDIRECT_ATTACH_FAILED " + e.getClass().getSimpleName());
+        }
+        final boolean wantWestern = desktop.getBoolean("westernNotifsRequested", true);
+        final boolean wantSilenceAds = desktop.getBoolean("silenceAdsRequested", true);
+        if (wantWestern || wantSilenceAds) {
+            launches.execute(() -> {
+                if (lifecycle.dispatch(epoch)) runDechinaTasks(wantWestern, wantSilenceAds);
+            });
+        }
         synchronized (this) {
             if (lifecycle.dispatch(epoch)) replaceWakeSession(pendingListener);
         }
@@ -379,6 +572,7 @@ public final class DesktopSearchAgent {
         } catch (Exception e) { AgentDiagnostics.shell("CONTROLLER_RELEASE_FAILED " + e.getClass().getSimpleName()); }
         enabled = false; controllerInstalled = false; controllerIdentity = "";
         doublePower.configure(false, doublePower.target());
+        oemRedirect.configure(false);
         if (providerBinder != null && desktopDeath != null) providerBinder.unlinkToDeath(desktopDeath, 0);
         if (wakeProviderBinder != null && wakeDeath != null) wakeProviderBinder.unlinkToDeath(wakeDeath, 0);
         if (providerToken != null) {

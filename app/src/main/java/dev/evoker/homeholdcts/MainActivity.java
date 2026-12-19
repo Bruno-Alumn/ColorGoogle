@@ -267,6 +267,9 @@ private final ServiceConnection watcherConnection =
     private final int walletChoiceId = View.generateViewId(), cameraChoiceId = View.generateViewId();
     private MaterialSwitch desktopSearchToggle;
     private TextView desktopSearchStatus;
+    private MaterialSwitch oemRedirectToggle;
+    private TextView dechinaStatus;
+    private boolean oemRedirectRendering, oemRedirectBusy;
     private TextView assistantDiagnosticsStatus;
     private String assistantDiagnosticsChinese = "尚未读取诊断状态";
     private MaterialSwitch wirelessToggle;
@@ -294,6 +297,7 @@ private final ServiceConnection watcherConnection =
         @Override public void run() {
             refreshDesktopSearch(null);
             refreshDoublePower(null, null);
+            refreshOemRedirect(null);
             wirelessRequest("status", null);
             if (activityResumed) ui.postDelayed(this, 4000);
         }
@@ -1279,10 +1283,69 @@ protected void onStop() {
         ScrollView scroll = pageScroll();
         LinearLayout root = pageRoot();
 
-        addTopBar(root, "Tuning", "Haptics, timing & diagnostics");
+        addTopBar(root, "Tuning", "De-China, haptics & diagnostics");
+
+        // 0. ColorOS CN De-China fixes
+        root.addView(sectionLabel("COLOROS CN DE-CHINA"), margins(6, 4, 6, 8));
+        MaterialCardView dechina = sectionCard();
+        LinearLayout dechinaBody = column();
+
+        oemRedirectToggle = new MaterialSwitch(this);
+        oemRedirectToggle.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(OemRedirectRoute.PREF_ENABLED, true));
+        oemRedirectToggle.setOnCheckedChangeListener((button, checked) -> {
+            if (!oemRedirectRendering) refreshOemRedirect(checked);
+        });
+        dechinaBody.addView(settingSwitchRow(
+                0,
+                "Redirect OPPO Browser & Market",
+                "Reroutes HeyTap Browser & App Market to your default browser & Play Store",
+                oemRedirectToggle));
+
+        dechinaBody.addView(rowDivider(false));
+
+        MaterialSwitch westernNotifs = new MaterialSwitch(this);
+        westernNotifs.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(OemRedirectRoute.PREF_WESTERN_NOTIFS, true));
+        westernNotifs.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(OemRedirectRoute.PREF_WESTERN_NOTIFS, checked).apply();
+            if (checked) triggerDechinaApply(true, false);
+        });
+        dechinaBody.addView(settingSwitchRow(
+                0,
+                "Keep Western notifications instant",
+                "Whitelists installed chat, mail & sync apps from ColorOS Doze on every boot",
+                westernNotifs));
+
+        dechinaBody.addView(rowDivider(false));
+
+        MaterialSwitch silenceAds = new MaterialSwitch(this);
+        silenceAds.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(OemRedirectRoute.PREF_SILENCE_ADS, true));
+        silenceAds.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(OemRedirectRoute.PREF_SILENCE_ADS, checked).apply();
+            if (checked) {
+                ColorOsDechina.applySilenceAdsSecure(this);
+                triggerDechinaApply(false, true);
+            }
+        });
+        dechinaBody.addView(settingSwitchRow(
+                0,
+                "Silence ColorOS ads & suggestions",
+                "Turns off recommendation & lock-screen magazine flags automatically",
+                silenceAds));
+
+        dechinaStatus = text("Checking ColorOS CN redirects…", 12, onSurfaceVariant, Typeface.NORMAL);
+        dechinaStatus.setLineSpacing(dp(1), 1.15f);
+        dechinaBody.addView(dechinaStatus, margins(18, 2, 18, 14));
+
+        dechina.addView(dechinaBody);
+        root.addView(dechina, margins(0, 0, 0, 18));
 
         // 1. Feedback & timing
-        root.addView(sectionLabel("FEEDBACK & TIMING"), margins(6, 4, 6, 8));
+        root.addView(sectionLabel("FEEDBACK & TIMING"), margins(6, 0, 6, 8));
         MaterialCardView runtime = sectionCard();
         LinearLayout runtimeBody = column();
 
@@ -1676,6 +1739,88 @@ protected void onStop() {
         body.addView(help);
         card.addView(body);
         return card;
+    }
+
+    private void refreshOemRedirect(Boolean requested) {
+        if (oemRedirectToggle == null || oemRedirectBusy || isDestroyed()) return;
+        oemRedirectBusy = true;
+        oemRedirectToggle.setEnabled(false);
+        desktopSearchIo.execute(() -> {
+            android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            boolean desired = prefs.getBoolean(OemRedirectRoute.PREF_ENABLED, true);
+            String message;
+            boolean healthy = false;
+            try {
+                IDesktopSearchAgent agent = DesktopSearchBridge.agent;
+                if (agent == null || !agent.asBinder().pingBinder()) {
+                    if (requested != null) desired = requested;
+                    message = "Helper disconnected · will apply on reconnect";
+                } else {
+                    Bundle state = agent.getStatus();
+                    if (state.getInt("version") != BuildConfig.VERSION_CODE) {
+                        if (requested != null) desired = requested;
+                        message = "Helper outdated · reconnect to enable redirects";
+                    } else {
+                        if (requested != null) {
+                            state = agent.setOemRedirect(requested);
+                            desired = state.getBoolean("oemRedirectEnabled", requested);
+                        }
+                        boolean active = state.getBoolean("oemRedirectEnabled");
+                        String browser = state.getString("defaultBrowserPkg", "");
+                        boolean play = state.getBoolean("playStoreAvailable");
+                        int protectedCount = state.getInt("westernAppsProtected");
+                        int redirectedCount = state.getInt("oemRedirectCount");
+                        String err = state.getString("dechinaError", "");
+                        if (!err.isEmpty()) {
+                            message = err;
+                        } else if (active) {
+                            healthy = true;
+                            String bName = browser.isEmpty() ? "no default browser"
+                                    : browser.contains("firefox") ? "Firefox"
+                                    : browser.contains("chrome") ? "Chrome"
+                                    : browser.contains("brave") ? "Brave"
+                                    : browser;
+                            message = "Active · " + bName + (play ? " & Play Store" : "")
+                                    + (protectedCount > 0 ? " · " + protectedCount + " apps un-throttled" : "")
+                                    + (redirectedCount > 0 ? " · " + redirectedCount + " redirected" : "");
+                        } else {
+                            message = "Redirects off"
+                                    + (protectedCount > 0 ? " · " + protectedCount + " Western apps un-throttled" : "");
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                message = "Status check failed: " + e.getClass().getSimpleName();
+            }
+            prefs.edit().putBoolean(OemRedirectRoute.PREF_ENABLED, desired).apply();
+            final boolean checked = desired;
+            final boolean ok = healthy;
+            final String text = message;
+            runOnUiThread(() -> {
+                oemRedirectBusy = false;
+                if (isDestroyed()) return;
+                oemRedirectRendering = true;
+                oemRedirectToggle.setChecked(checked);
+                oemRedirectRendering = false;
+                oemRedirectToggle.setEnabled(true);
+                if (dechinaStatus != null) {
+                    dechinaStatus.setText(text);
+                    dechinaStatus.setTextColor(ok ? success : onSurfaceVariant);
+                }
+            });
+        });
+    }
+
+    private void triggerDechinaApply(boolean westernNotifs, boolean silenceAds) {
+        desktopSearchIo.execute(() -> {
+            try {
+                IDesktopSearchAgent agent = DesktopSearchBridge.agent;
+                if (agent != null && agent.asBinder().pingBinder()) {
+                    agent.applyDechina(westernNotifs, silenceAds);
+                }
+            } catch (Exception ignored) {}
+            runOnUiThread(() -> refreshOemRedirect(null));
+        });
     }
 
     private void refreshDoublePower(Boolean requested, String requestedTarget) {

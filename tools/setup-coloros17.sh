@@ -46,9 +46,20 @@ for p in "$PKG" com.google.android.googlequicksearchbox com.google.android.apps.
   "$ADB" shell dumpsys deviceidle whitelist "+$p" >/dev/null 2>&1 || true
 done
 
-echo "== Disabling competing Breeno overlays for user 0 (reversible with pm enable)..."
-"$ADB" shell pm disable-user --user 0 com.heytap.speechassist || true
-"$ADB" shell pm disable-user --user 0 com.coloros.colordirectservice || true
+echo "== Disabling competing Breeno overlays & safe Chinese media/AI bloat (reversible with pm enable)..."
+for p in com.heytap.speechassist com.coloros.colordirectservice \
+         com.heytap.reader com.heytap.music com.coloros.video \
+         com.oplus.aiwidgets com.oplus.aiwriter com.oplus.aipaint com.oplus.aipaper com.oplus.aicall; do
+  "$ADB" shell pm disable-user --user 0 "$p" >/dev/null 2>&1 || true
+done
+
+echo "== Silencing ColorOS CN ad & recommendation flags..."
+for k in key_recommend_service settings_personalize_recommendations qs_scene_recommendation_enable operation_manual_recommended_settings; do
+  "$ADB" shell settings put secure "$k" 0 >/dev/null 2>&1 || true
+done
+for k in oplus_intelligent_recommend_show keyguard_apk_show_pictorial oplus_customize_cta_update_pictorial; do
+  "$ADB" shell settings put system "$k" 0 >/dev/null 2>&1 || true
+done
 
 echo "== Starting ColorGoogle agent (if main switch is enabled)..."
 "$ADB" shell sh /data/local/tmp/colorgoogle-activate.sh || true
@@ -57,5 +68,6 @@ echo
 echo "Done! Next on your phone:"
 echo "1. Turn OFF 'Disable system optimization' in Developer options."
 echo "2. Keep 'USB debugging' ON (Wireless debugging can stay OFF)."
-echo "3. Pair local wireless ADB once in ColorGoogle -> Beta -> Wireless ADB recovery."
+echo "3. Pair local wireless ADB once in ColorGoogle -> Home -> Reboot & recovery."
 echo "4. Enable 'Auto launch' and 'Allow background activity' for ColorGoogle."
+echo "5. Allow 'Lock screen cover' under App info -> Google Wallet -> Permissions for lock-screen Wallet."

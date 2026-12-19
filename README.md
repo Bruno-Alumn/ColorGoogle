@@ -4,7 +4,7 @@
 
 **Bring Gemini, lock-screen Google Wallet, and Circle to Search to ColorOS CN — without root and surviving reboots hands-free.**
 
-[Download APK (`v17.0.1-cn-auto`)](https://github.com/Bruno-Alumn/ColorGoogle/releases/tag/v17.0.1-cn-auto) · [About this fork](#about-this-fork) · [Tested devices](#tested-devices) · [Quick setup (No PC or USB)](#quick-setup-coloros-17-cn) · [Upstream docs](#choose-your-app) · [Changes](CHANGELOG.md)
+[Download APK (`v17.0.1-cn-auto.2`)](https://github.com/Bruno-Alumn/ColorGoogle/releases/tag/v17.0.1-cn-auto.2) · [About this fork](#about-this-fork) · [Tested devices](#tested-devices) · [Quick setup (No PC or USB)](#quick-setup-coloros-17-cn) · [Upstream docs](#choose-your-app) · [Changes](CHANGELOG.md)
 
 ## About this fork
 
@@ -16,6 +16,10 @@ It solves the real-world friction points on **ColorOS 17 CN (Android 17)** so Go
 - **Instant boot trigger (`BootNotificationListener`):** Uses a lightweight `NotificationListenerService` bound immediately on unlock so ColorOS does not defer boot recovery for minutes under `DEFER_BY_OPLUS`.
 - **`voice_interaction_service` guardian:** Automatically restores `Settings.Secure.voice_interaction_service` whenever ColorOS CN clears it on boot, permanently fixing *"assistant voice session failed"* for Gemini.
 - **Dual OEM wallet interception + lock-screen Google Wallet (`QUICKDRAW`):** Matches both `com.heytap.tas` and `com.finshell.wallet` (`NfcConsumeActivity`) for double-press power. When the phone is **locked**, launches Google Wallet directly over the lock screen via `com.google.android.apps.wallet.main.QUICKDRAW` (`PresentationModeActivity`) and prompts immediately for biometric/PIN verification (allow **Lock screen cover** in *App info → Google Wallet → Permissions* when prompted).
+- **ColorOS CN De-China engine (`Tuning → ColorOS CN De-China`):**
+  - **OEM Browser & App Market redirect (`IActivityController`):** ColorOS 17 blocks `pm disable-user` on `com.heytap.browser` and `com.heytap.market`; ColorGoogle intercepts them at the `ActivityManager` level and reroutes links straight to your **default browser** (e.g. Firefox / Chrome) and **Google Play Store**.
+  - **Instant Western notifications guardian:** Automatically keeps installed chat, mail, VPN, and wallet apps (WhatsApp, Discord, Gmail, Telegram, Signal, Slack, Instagram, Tailscale, TailClip, Google Wallet, etc.) in the Doze whitelist and `ACTIVE` standby bucket on every boot, while removing Chinese bloat from the Doze whitelist.
+  - **Silence ColorOS ads & suggestions:** Automatically turns off ColorOS CN recommendation and lock-screen magazine flags.
 - **One-tap No-PC ColorOS 17 self-provisioning:** Pair local wireless ADB once, temporarily enable **Disable system optimization** in Developer options (the ColorOS 17 name for *Disable permission monitoring*), and tap **Auto-provision ColorOS 17 (No PC)** under **Home → Reboot & recovery**. Turn **Disable system optimization** back **OFF** afterward — granted permissions persist across reboots. A USB script ([`tools/setup-coloros17.sh`](tools/setup-coloros17.sh)) is also included.
 - **Revamped 3-tab UI (`Home`, `Tuning`, `About`):** Clean Material 3 tonal hierarchy, live status hero card, segmented `Google Wallet` / `Camera` selector, Auto / Light / Dark / AMOLED modes with a 1-tap theme pill on Home, and progressive disclosure for one-time setup tools.
 - **Optional boot companion:** Opt-in once-per-boot **Connect Tailscale on boot** toggle on **Home → Reboot & recovery** (guarded by `BOOT_COUNT`).

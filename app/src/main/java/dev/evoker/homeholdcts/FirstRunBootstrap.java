@@ -85,7 +85,7 @@ final class FirstRunBootstrap {
     }
 
     void beginIfNeeded() {
-        begin(false);
+        // Keep Shizuku setup manual so ColorOS 17 ADB-limited dialogs do not pop up on every app open.
     }
 
     void runNow() {

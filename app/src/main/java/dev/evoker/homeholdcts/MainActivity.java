@@ -265,6 +265,7 @@ private final ServiceConnection watcherConnection =
     private TextView assistantDiagnosticsStatus;
     private String assistantDiagnosticsChinese = "尚未读取诊断状态";
     private MaterialSwitch wirelessToggle;
+    private MaterialSwitch autoWifiAdbToggle;
     private TextView wirelessStatus;
     private boolean wirelessRendering;
     private boolean desktopSearchRendering;
@@ -1266,6 +1267,7 @@ protected void onStop() {
         root.addView(buildDoublePowerCard(), margins(0, 0, 0, 14));
         root.addView(buildDesktopSearchCard(), margins(0, 0, 0, 14));
         root.addView(buildWirelessRecoveryCard(), margins(0, 0, 0, 14));
+        root.addView(buildBootCompanionsCard(), margins(0, 0, 0, 14));
 
         MaterialCardView animation = sectionCard();
         LinearLayout animationBody = sectionBody();
@@ -1505,7 +1507,7 @@ protected void onStop() {
         MaterialCardView card = sectionCard();
         LinearLayout body = sectionBody();
         body.addView(text("Wireless ADB recovery", 20, onSurface, Typeface.BOLD));
-        body.addView(supporting("After pairing, the phone can restart a stopped agent. Wi-Fi and wireless debugging must remain enabled. Recovery cannot work when wireless debugging is off or pairing is revoked."));
+        body.addView(supporting("After pairing, the phone can restart a stopped agent. With WRITE_SECURE_SETTINGS and USB debugging enabled, ColorGoogle can briefly toggle wireless debugging on during recovery and turn it right back off."));
         wirelessToggle = new MaterialSwitch(this);
         wirelessToggle.setText("Recover automatically when the agent exits");
         wirelessToggle.setTextColor(onSurface);
@@ -1515,8 +1517,28 @@ protected void onStop() {
             wirelessRequest("enable", data);
         });
         body.addView(wirelessToggle);
+        autoWifiAdbToggle = new MaterialSwitch(this);
+        autoWifiAdbToggle.setText("Auto-toggle wireless debugging during recovery");
+        autoWifiAdbToggle.setTextColor(onSurface);
+        autoWifiAdbToggle.setOnCheckedChangeListener((button, enabled) -> {
+            if (wirelessRendering) return;
+            Bundle data = new Bundle(); data.putBoolean("enabled", enabled);
+            wirelessRequest("set_auto_wifi_adb", data);
+        });
+        body.addView(autoWifiAdbToggle);
         wirelessStatus = supporting("Reading recovery status…");
         body.addView(wirelessStatus, margins(0, 8, 0, 8));
+        MaterialButton selfProvision = compactButton("Auto-provision ColorOS 17 (No PC)");
+        selfProvision.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("ColorOS 17 self-provisioning")
+                .setMessage("Uses your local wireless ADB pairing to grant READ_LOGS & WRITE_SECURE_SETTINGS, enable the instant boot listener, disable competing Breeno overlays, and disable the 7-day ADB pairing timeout.\n\nBefore running:\n1. Pair ColorGoogle above.\n2. Temporarily turn ON 'Disable system optimization' in Developer options (turn it back OFF right after).\n3. Keep Wireless debugging ON during this step.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Run now", (d, w) -> {
+                    wirelessRequest("self_provision", null);
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(() -> wirelessRequest("status", null), 4500L);
+                }).show());
+        body.addView(selfProvision, margins(0, 6, 0, 0));
         MaterialButton pair = compactButton("Start pairing");
         pair.setOnClickListener(v -> {
             if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
@@ -1536,6 +1558,15 @@ protected void onStop() {
         MaterialButton retry = compactButton("Retry recovery");
         retry.setOnClickListener(v -> wirelessRequest("retry", null));
         body.addView(retry, margins(0, 6, 0, 0));
+        MaterialButton listenerSettings = compactButton("Notification access (instant boot)");
+        listenerSettings.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Open Settings → Special app access → Notification access.", Toast.LENGTH_LONG).show();
+            }
+        });
+        body.addView(listenerSettings, margins(0, 6, 0, 0));
         MaterialButton forget = compactButton("Delete local pairing key");
         forget.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Delete the ColorGoogle pairing key?")
@@ -1544,6 +1575,25 @@ protected void onStop() {
                 .setPositiveButton("Delete", (d, w) -> wirelessRequest("forget", null)).show());
         body.addView(forget, margins(0, 6, 0, 0));
         card.addView(body); return card;
+    }
+
+    private View buildBootCompanionsCard() {
+        MaterialCardView card = sectionCard();
+        LinearLayout body = sectionBody();
+        body.addView(text("Boot companions", 20, onSurface, Typeface.BOLD));
+        body.addView(supporting("Optional once-per-reboot helpers triggered by ColorGoogle's instant boot listener (guarded by BOOT_COUNT so they never fight manual changes)."),
+                margins(0, 4, 0, 10));
+        MaterialSwitch tailscaleBoot = new MaterialSwitch(this);
+        tailscaleBoot.setText("Auto-connect Tailscale on boot");
+        tailscaleBoot.setTextColor(onSurface);
+        tailscaleBoot.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(BootNotificationListener.PREF_BOOT_AUTO_TAILSCALE, false));
+        tailscaleBoot.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(PREFS, MODE_PRIVATE)
+                        .edit().putBoolean(BootNotificationListener.PREF_BOOT_AUTO_TAILSCALE, checked).apply());
+        body.addView(tailscaleBoot);
+        card.addView(body);
+        return card;
     }
 
     private void openWirelessSettings() {
@@ -1568,10 +1618,15 @@ protected void onStop() {
                 if (isDestroyed() || result == null) return;
                 wirelessRendering = true;
                 wirelessToggle.setChecked(result.getBoolean("enabled"));
+                if (autoWifiAdbToggle != null) {
+                    autoWifiAdbToggle.setChecked(result.getBoolean("autoToggleWifiAdb", true));
+                }
                 wirelessRendering = false;
                 wirelessStatus.setText(result.getString("status", "") + "\n"
                         + (result.getBoolean("paired") ? "Paired locally" : "Not paired")
-                        + " · Successful recoveries: " + result.getInt("recoveries"));
+                        + " · Successful recoveries: " + result.getInt("recoveries") + "\n"
+                        + "WRITE_SECURE_SETTINGS: " + (result.getBoolean("writeSecureSettings") ? "granted" : "missing")
+                        + " · Instant boot listener: " + (result.getBoolean("bootListener") ? "active" : "off"));
             });
         });
     }

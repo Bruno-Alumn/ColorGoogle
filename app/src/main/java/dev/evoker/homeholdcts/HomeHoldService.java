@@ -462,6 +462,7 @@ public class HomeHoldService extends Service {
     }
 
     private boolean hasReadLogsPermission() {
+        if (useShellLogs || WakeLogBridge.isSelected(this)) return true;
         return checkSelfPermission(
                 "android.permission.READ_LOGS")
                 == android.content.pm.PackageManager

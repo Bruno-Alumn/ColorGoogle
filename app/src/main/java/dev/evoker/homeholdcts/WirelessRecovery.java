@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.evoker.homeholdcts;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.net.*;
 import android.net.nsd.*;
@@ -17,6 +19,7 @@ import io.github.muntashirakon.adb.AdbStream;
 /** Lives in the existing :watcher process, outside adbd's cgroup. All state belongs to main. */
 final class WirelessRecovery {
     private static final String TAG = "ColorGoogleRecovery";
+    private static final String PREF_AUTO_WIFI_ADB = "auto_toggle_wifi_adb";
     private static WirelessRecovery instance;
     static synchronized WirelessRecovery get(Context context) {
         if (instance == null) instance = new WirelessRecovery(context.getApplicationContext());
@@ -30,12 +33,14 @@ final class WirelessRecovery {
     private final NsdManager nsd;
     private volatile String status = "Not enabled";
     private volatile boolean busy;
-    private boolean running, registered, pairingMode;
+    private boolean running, registered, pairingMode, weEnabledWifiAdb, selfProvisionPending;
+    private long lastAutoWifiAdbAttemptElapsed;
     private String lastEnvironment = "";
     private volatile int generation;
     private int port;
     private NsdManager.DiscoveryListener discovery;
     private final Runnable retry = this::evaluate;
+    private final Runnable disableTempWifiAdb = this::disableTempWifiAdbNow;
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network n) { main.post(() -> { retries.reset(); evaluate(); }); }
         @Override public void onLost(Network n) { main.post(WirelessRecovery.this::evaluate); }
@@ -43,12 +48,64 @@ final class WirelessRecovery {
     private final ContentObserver adbSetting = new ContentObserver(main) {
         @Override public void onChange(boolean selfChange) { retries.reset(); evaluate(); }
     };
+    private final ContentObserver voiceServiceSetting = new ContentObserver(main) {
+        @Override public void onChange(boolean selfChange) { ensureVoiceInteractionService(); }
+    };
 
     private WirelessRecovery(Context context) {
         this.context = context;
         prefs = context.getSharedPreferences("wireless_recovery", 0);
         nsd = context.getSystemService(NsdManager.class);
     }
+
+    private void disableTempWifiAdbNow() {
+        if (!weEnabledWifiAdb) return;
+        weEnabledWifiAdb = false;
+        if (!hasWriteSecureSettings()) return;
+        try {
+            Settings.Global.putInt(context.getContentResolver(), "adb_wifi_enabled", 0);
+            Log.i(TAG, "Disabled temporary wireless debugging");
+            AgentDiagnostics.app(context, "RECOVERY_AUTO_WIFI_ADB off");
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to disable temporary wireless debugging", t);
+            AgentDiagnostics.app(context, "RECOVERY_AUTO_WIFI_ADB off_failed=" + t.getClass().getSimpleName());
+        }
+    }
+
+    private boolean hasWriteSecureSettings() {
+        return context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasReadLogs() {
+        return context.checkSelfPermission(Manifest.permission.READ_LOGS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean autoToggleWifiAdbEnabled() {
+        return prefs.getBoolean(PREF_AUTO_WIFI_ADB, true);
+    }
+
+    /**
+     * ColorOS CN clears Settings.Secure.voice_interaction_service on reboot even when
+     * Settings.Secure.assistant remains Google. Restore it automatically when granted
+     * WRITE_SECURE_SETTINGS so Gemini voice sessions work right after boot.
+     */
+    private void ensureVoiceInteractionService() {
+        if (!hasWriteSecureSettings()) return;
+        try {
+            String assistant = Settings.Secure.getString(context.getContentResolver(), "assistant");
+            String vis = Settings.Secure.getString(context.getContentResolver(), "voice_interaction_service");
+            if (assistant != null && !assistant.isEmpty() && (vis == null || vis.isEmpty())) {
+                Settings.Secure.putString(context.getContentResolver(), "voice_interaction_service", assistant);
+                Log.i(TAG, "Restored voice_interaction_service=" + assistant);
+                AgentDiagnostics.app(context, "RESTORE_VIS " + assistant);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to restore voice_interaction_service", t);
+        }
+    }
+
     Bundle command(String method, Bundle data) {
         if (!"status".equals(method)) {
             Bundle copy = new Bundle(data);
@@ -57,9 +114,15 @@ final class WirelessRecovery {
                     case "enable":
                         prefs.edit().putBoolean("enabled", copy.getBoolean("enabled")).apply();
                         cancelAttempt(); retries.reset(); evaluate(); break;
+                    case "set_auto_wifi_adb":
+                        prefs.edit().putBoolean(PREF_AUTO_WIFI_ADB, copy.getBoolean("enabled", true)).apply();
+                        evaluate(); break;
                     case "retry": retries.reset(); evaluate(); break;
+                    case "self_provision":
+                        requestSelfProvision(); break;
                     case "prepare_pair":
                         if (busy) break;
+                        selfProvisionPending = false;
                         stopDiscovery(); pairingMode = true;
                         final int pairingGeneration = ++generation;
                         setStatus("Open Wireless debugging, choose Pair device with pairing code, then reply to the notification with the 6-digit code.");
@@ -81,10 +144,14 @@ final class WirelessRecovery {
         out.putBoolean("enabled", prefs.getBoolean("enabled", false));
         out.putBoolean("paired", prefs.getBoolean("paired", false));
         out.putBoolean("busy", busy);
+        out.putBoolean("writeSecureSettings", hasWriteSecureSettings());
+        out.putBoolean("autoToggleWifiAdb", autoToggleWifiAdbEnabled());
+        out.putBoolean("bootListener", BootNotificationListener.isEnabled(context));
         out.putString("status", status);
         out.putInt("recoveries", prefs.getInt("recoveries", 0));
         return out;
     }
+
     void watcherRunning(boolean value) {
         main.post(() -> { running = value; if (!value) cancelAttempt(); evaluate(); });
     }
@@ -103,38 +170,135 @@ final class WirelessRecovery {
         if (enabled) {
             cm.registerDefaultNetworkCallback(network);
             context.getContentResolver().registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false, adbSetting);
+            context.getContentResolver().registerContentObserver(Settings.Secure.getUriFor("voice_interaction_service"), false, voiceServiceSetting);
         } else {
             cm.unregisterNetworkCallback(network);
             context.getContentResolver().unregisterContentObserver(adbSetting);
+            context.getContentResolver().unregisterContentObserver(voiceServiceSetting);
         }
     }
+
+    private void requestSelfProvision() {
+        if (busy) return;
+        if (!prefs.getBoolean("paired", false)) {
+            setStatus("Pair with wireless debugging first, then tap Self-provision again.");
+            return;
+        }
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        boolean wifi = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        if (!wifi) {
+            setStatus("Connect to Wi-Fi first for local wireless ADB self-provisioning.");
+            return;
+        }
+        boolean wireless = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", 0) == 1;
+        if (!wireless) {
+            if (hasWriteSecureSettings()) {
+                try {
+                    weEnabledWifiAdb = true;
+                    main.removeCallbacks(disableTempWifiAdb);
+                    Settings.Global.putInt(context.getContentResolver(), "adb_wifi_enabled", 1);
+                    main.postDelayed(disableTempWifiAdb, 25000L);
+                    AgentDiagnostics.app(context, "RECOVERY_AUTO_WIFI_ADB on");
+                } catch (Throwable t) {
+                    weEnabledWifiAdb = false;
+                    setStatus("Turn on Wireless debugging in Developer options, then tap Self-provision again.");
+                    return;
+                }
+            } else {
+                setStatus("Turn on Wireless debugging (and temporarily 'Disable system optimization') in Developer options, then tap Self-provision again.");
+                return;
+            }
+        }
+        selfProvisionPending = true;
+        final int token = ++generation;
+        if (discovery == null) startDiscovery();
+        if (port != 0) {
+            selfProvisionPending = false;
+            runSelfProvision(port);
+            return;
+        }
+        setStatus("Discovering local wireless ADB for ColorOS 17 self-provisioning…");
+        main.postDelayed(() -> {
+            if (generation == token && selfProvisionPending && !busy) {
+                selfProvisionPending = false;
+                setStatus("Could not find local wireless ADB port. Confirm Wireless debugging is on and try again.");
+                evaluate();
+            }
+        }, 10000L);
+    }
+
     private void evaluate() {
         main.removeCallbacks(retry);
         if (pairingMode) return;
         boolean enabled = prefs.getBoolean("enabled", false);
-        observe(running);
+        observe(running || selfProvisionPending);
+        if (running) ensureVoiceInteractionService();
         boolean wireless = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", 0) == 1;
         ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
         NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
         boolean wifi = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
         String environment = "wifi=" + wifi + " wirelessDebugging=" + wireless;
         if (!environment.equals(lastEnvironment)) { lastEnvironment = environment; AgentDiagnostics.app(context, "NETWORK " + environment); }
+        if (busy) return;
+        if (selfProvisionPending) {
+            if (!wifi || !wireless) return;
+            if (discovery == null) startDiscovery();
+            if (port != 0) {
+                selfProvisionPending = false;
+                runSelfProvision(port);
+            }
+            return;
+        }
         if (!enabled || !running) {
             stopDiscovery(); setStatus(!enabled ? "Automatic recovery disabled" : "Main service stopped; automatic activation is disabled"); return;
         }
-        if (busy) return;
         if (!prefs.getBoolean("paired", false)) { stopDiscovery(); setStatus("Pair with wireless debugging first"); return; }
         if (online()) {
             retries.reset(); stopDiscovery();
+            if (weEnabledWifiAdb) {
+                main.removeCallbacks(disableTempWifiAdb);
+                boolean usbAdb = Settings.Global.getInt(context.getContentResolver(), "adb_enabled", 0) == 1;
+                if (usbAdb) {
+                    main.postDelayed(disableTempWifiAdb, 1500L);
+                } else {
+                    weEnabledWifiAdb = false;
+                }
+            }
             setStatus(wireless && wifi ? "Agent connected · Wireless recovery conditions available"
-                    : "Agent connected · Cannot recover after exit: " + (!wireless ? "wireless debugging is off" : "Wi-Fi is unavailable"));
+                    : "Agent connected · " + (hasWriteSecureSettings() && autoToggleWifiAdbEnabled()
+                            ? "Auto wireless recovery ready (WRITE_SECURE_SETTINGS)"
+                            : "Cannot recover after exit: " + (!wireless ? "wireless debugging is off" : "Wi-Fi is unavailable")));
             return;
-        }
-        if (!wireless) {
-            stopDiscovery(); setStatus("Agent stopped; enable system wireless debugging"); return;
         }
         if (!wifi) {
             stopDiscovery(); setStatus("Waiting for Wi-Fi; local wireless debugging is unavailable"); return;
+        }
+        if (!wireless) {
+            if (hasWriteSecureSettings() && autoToggleWifiAdbEnabled() && !retries.exhausted()) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastAutoWifiAdbAttemptElapsed >= 30000L) {
+                    lastAutoWifiAdbAttemptElapsed = now;
+                    try {
+                        weEnabledWifiAdb = true;
+                        main.removeCallbacks(disableTempWifiAdb);
+                        Settings.Global.putInt(context.getContentResolver(), "adb_wifi_enabled", 1);
+                        main.postDelayed(disableTempWifiAdb, 25000L);
+                        AgentDiagnostics.app(context, "RECOVERY_AUTO_WIFI_ADB on");
+                        setStatus("Agent stopped; enabling wireless debugging temporarily…");
+                        main.postDelayed(retry, 1500L);
+                        return;
+                    } catch (Throwable t) {
+                        weEnabledWifiAdb = false;
+                        Log.w(TAG, "Failed to enable wireless debugging", t);
+                        AgentDiagnostics.app(context, "RECOVERY_AUTO_WIFI_ADB on_failed=" + t.getClass().getSimpleName());
+                    }
+                } else if (weEnabledWifiAdb) {
+                    setStatus("Waiting for wireless debugging to come online…");
+                    return;
+                }
+            }
+            stopDiscovery(); setStatus("Agent stopped; enable system wireless debugging"); return;
         }
         if (discovery == null) startDiscovery();
         if (port == 0) { setStatus("Discovering local wireless ADB; keep wireless debugging enabled"); return; }
@@ -144,6 +308,7 @@ final class WirelessRecovery {
         }
         restore(port);
     }
+
     private void startDiscovery() {
         final boolean forPairing = pairingMode;
         final NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
@@ -187,7 +352,8 @@ final class WirelessRecovery {
         }
     }
     private void cancelAttempt() {
-        generation++; pairingMode = false; main.removeCallbacks(retry); stopDiscovery();
+        generation++; pairingMode = false; selfProvisionPending = false; main.removeCallbacks(retry); stopDiscovery();
+        if (weEnabledWifiAdb) { main.removeCallbacks(disableTempWifiAdb); disableTempWifiAdbNow(); }
         WirelessPairingReceiver.clear(context);
         // Do not block the UI waiting for a worker's connect lock. Socket IO has fixed timeouts.
     }
@@ -215,6 +381,84 @@ final class WirelessRecovery {
             });
         });
     }
+
+    private String buildSelfProvisionScript() {
+        String pkg = context.getPackageName();
+        String listener = pkg + "/" + BootNotificationListener.class.getName();
+        String assistant = SetupCommands.GOOGLE_ASSISTANT_SERVICE;
+        return "pm grant " + pkg + " android.permission.READ_LOGS 2>&1 || true; "
+                + "pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS 2>&1 || true; "
+                + "cmd notification allow_listener " + listener + " 2>&1 || true; "
+                + "settings --user 0 put secure assistant " + assistant + " 2>&1 || true; "
+                + "settings --user 0 put secure voice_interaction_service " + assistant + " 2>&1 || true; "
+                + "settings put global adb_allowed_connection_time 0 2>&1 || true; "
+                + "dumpsys deviceidle whitelist +" + pkg + " 2>&1 || true; "
+                + "dumpsys deviceidle whitelist +" + SetupCommands.GOOGLE + " 2>&1 || true; "
+                + "dumpsys deviceidle whitelist +" + SetupCommands.GEMINI + " 2>&1 || true; "
+                + "dumpsys deviceidle whitelist +" + SetupCommands.GSF + " 2>&1 || true; "
+                + "dumpsys deviceidle whitelist +" + SetupCommands.GMS + " 2>&1 || true; "
+                + "pm disable-user --user 0 " + SetupCommands.SPEECH_ASSIST + " 2>&1 || true; "
+                + "pm disable-user --user 0 " + SetupCommands.COLOR_DIRECT + " 2>&1 || true; "
+                + "echo SELF_PROVISION_DONE";
+    }
+
+    private void runSelfProvision(int connectPort) {
+        busy = true; final int token = ++generation;
+        setStatus("Running ColorOS 17 self-provision over local wireless ADB…");
+        io.execute(() -> {
+            String failure = null;
+            try (WirelessAdbIdentity identity = new WirelessAdbIdentity(context)) {
+                if (!identity.connect("127.0.0.1", connectPort)) throw new java.io.IOException("ADB connection rejected");
+                try (AdbStream stream = identity.openStream("shell:" + buildSelfProvisionScript())) {
+                    byte[] buffer = new byte[4096]; int count, total = 0;
+                    while ((count = stream.read(buffer, 0, buffer.length)) >= 0) {
+                        total += count;
+                        if (total > 65536) break;
+                        Log.i(TAG, "SelfProvision: " + new String(buffer, 0, count, StandardCharsets.UTF_8).trim());
+                    }
+                }
+                if (!online() && RunIntent.localEnabled(context)) {
+                    try (AdbStream stream = identity.openStream("shell:" + DesktopSearchActivation.START_SCRIPT)) {
+                        byte[] buffer = new byte[4096]; int count, total = 0;
+                        while ((count = stream.read(buffer, 0, buffer.length)) >= 0) {
+                            total += count;
+                            if (total > 65536) break;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                failure = e.getClass().getSimpleName();
+                Log.w(TAG, "Self-provision failed", e);
+            } finally {
+                final String result = failure;
+                main.post(() -> {
+                    busy = false;
+                    if (token != generation) { evaluate(); return; }
+                    if (result != null) {
+                        setStatus("Self-provision failed: " + result + ". Check wireless debugging and pairing.");
+                        return;
+                    }
+                    boolean readLogs = hasReadLogs();
+                    boolean writeSecure = hasWriteSecureSettings();
+                    boolean listenerOk = BootNotificationListener.isEnabled(context);
+                    if (readLogs && writeSecure) {
+                        AgentDiagnostics.app(context, "SELF_PROVISION ok listener=" + listenerOk);
+                        setStatus("ColorOS 17 self-provision complete! READ_LOGS + WRITE_SECURE_SETTINGS"
+                                + (listenerOk ? " + Boot listener" : "")
+                                + " active. Turn OFF 'Disable system optimization' and Wireless debugging (keep USB debugging on).");
+                        if (weEnabledWifiAdb && Settings.Global.getInt(context.getContentResolver(), "adb_enabled", 0) == 1) {
+                            main.removeCallbacks(disableTempWifiAdb);
+                            main.postDelayed(disableTempWifiAdb, 1500L);
+                        }
+                    } else {
+                        AgentDiagnostics.app(context, "SELF_PROVISION blocked readLogs=" + readLogs + " writeSecure=" + writeSecure);
+                        setStatus("Permission grant blocked by ColorOS. Temporarily turn ON 'Disable system optimization' in Developer options, tap Self-provision again, then turn it back off.");
+                    }
+                });
+            }
+        });
+    }
+
     private void restore(int connectPort) {
         busy = true; final int token = ++generation;
         setStatus("Agent stopped; reactivating automatically…");

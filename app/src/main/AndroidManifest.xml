@@ -3,6 +3,7 @@
 
     <!-- READ_LOGS is provisioned once through Shizuku or the PC one-shot setup. -->
     <uses-permission android:name="android.permission.READ_LOGS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -22,6 +23,7 @@
         <package android:name="com.google.android.gms" />
         <package android:name="com.heytap.speechassist" />
         <package android:name="com.coloros.colordirectservice" />
+        <package android:name="com.tailscale.ipn" />
     </queries>
 
     <application
@@ -115,6 +117,16 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+
+        <service
+            android:name=".BootNotificationListener"
+            android:label="ColorGoogle boot helper"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".RestartReceiver"

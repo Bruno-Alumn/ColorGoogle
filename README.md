@@ -1,27 +1,52 @@
 <p align="center"><img src="artwork/colorgoogle-preview.png" width="112" alt="ColorGoogle icon"></p>
 
-# ColorGoogle
+# ColorGoogle (ColorOS 17 CN Hands-Free Fork)
 
-> **ColorOS 17 CN / Hands-Free Reboot Fork (`17.0.1-cn-auto`)** — Tested on **OPPO Find N5 CN (`PKH110`, ColorOS 17.0.1)** without root:
-> - **Auto-toggled Wireless ADB Recovery (`WRITE_SECURE_SETTINGS`):** Wireless debugging stays **OFF** day-to-day. As long as **USB debugging** stays on (keeping `adbd` alive), ColorGoogle temporarily flips Wireless debugging on for ~5 seconds after a reboot/agent exit, restarts the helper, and flips Wireless debugging right back off.
-> - **Instant Boot Trigger (`BootNotificationListener`):** Uses a lightweight `NotificationListenerService` bound immediately on unlock so ColorOS does not defer boot recovery for minutes under `DEFER_BY_OPLUS`.
-> - **`voice_interaction_service` Guardian:** Automatically restores `Settings.Secure.voice_interaction_service` whenever ColorOS CN clears it on reboot, fixing *"assistant voice session failed"* permanently.
-> - **Dual OEM Wallet Interception (`com.heytap.tas` + `com.finshell.wallet`) & Lock-Screen Google Wallet (`QUICKDRAW`):** Fixes double-press power → Google Wallet / Camera on ColorOS CN builds like the Find N5. When locked, Google Wallet launches directly over the lock screen via `com.google.android.apps.wallet.main.QUICKDRAW` (`PresentationModeActivity`) and prompts immediately for verification (allow **Lock screen cover** in Google Wallet's App info → Permissions when prompted).
-> - **One-Tap ColorOS 17 Self-Provision (No PC):** After pairing local wireless ADB once, tap **Beta → Wireless ADB recovery → Auto-provision ColorOS 17 (No PC)** while **Disable system optimization** (the ColorOS 17 name for *Disable permission monitoring*) is temporarily enabled. Or run `./tools/setup-coloros17.sh` over USB. Turn **Disable system optimization** back **OFF** afterward — granted permissions persist across reboots.
-> - **Optional Boot Companions:** Opt-in once-per-boot **Auto-connect Tailscale** toggle in Beta (guarded by `BOOT_COUNT`).
+**Bring Gemini, lock-screen Google Wallet, and Circle to Search to ColorOS CN — without root and surviving reboots hands-free.**
+
+[Download APK (`v17.0.1-cn-auto`)](https://github.com/Bruno-Alumn/ColorGoogle/releases/tag/v17.0.1-cn-auto) · [About this fork](#about-this-fork) · [Tested devices](#tested-devices) · [Quick setup (No PC or USB)](#quick-setup-coloros-17-cn) · [Upstream docs](#choose-your-app) · [Changes](CHANGELOG.md)
+
+## About this fork
+
+This repository (`Bruno-Alumn/ColorGoogle`) is a public fork of [`joeyandu/ColorGoogle`](https://github.com/joeyandu/ColorGoogle) (itself a GPL-3.0 modification of [MindTrigger Assist v16.2.0](https://github.com/evokermc098-coder/MindTriggerAssist/tree/v16.2.0) by **EvokerUniverse**, with Circle to Search derived from [MiCTS](https://github.com/parallelcc/MiCTS)).
+
+It solves the real-world friction points on **ColorOS 17 CN (Android 17)** so Google controls work reliably across reboots without root or leaving Wireless debugging permanently on:
+
+- **Hands-free reboot recovery (`WRITE_SECURE_SETTINGS`):** Wireless debugging stays **OFF** day-to-day. As long as **USB debugging** stays on (keeping `adbd` alive), ColorGoogle briefly toggles Wireless debugging on for ~5 seconds after a reboot or agent exit, restarts the shell helper, and toggles Wireless debugging right back off.
+- **Instant boot trigger (`BootNotificationListener`):** Uses a lightweight `NotificationListenerService` bound immediately on unlock so ColorOS does not defer boot recovery for minutes under `DEFER_BY_OPLUS`.
+- **`voice_interaction_service` guardian:** Automatically restores `Settings.Secure.voice_interaction_service` whenever ColorOS CN clears it on boot, permanently fixing *"assistant voice session failed"* for Gemini.
+- **Dual OEM wallet interception + lock-screen Google Wallet (`QUICKDRAW`):** Matches both `com.heytap.tas` and `com.finshell.wallet` (`NfcConsumeActivity`) for double-press power. When the phone is **locked**, launches Google Wallet directly over the lock screen via `com.google.android.apps.wallet.main.QUICKDRAW` (`PresentationModeActivity`) and prompts immediately for biometric/PIN verification (allow **Lock screen cover** in *App info → Google Wallet → Permissions* when prompted).
+- **One-tap No-PC ColorOS 17 self-provisioning:** Pair local wireless ADB once, temporarily enable **Disable system optimization** in Developer options (the ColorOS 17 name for *Disable permission monitoring*), and tap **Auto-provision ColorOS 17 (No PC)** under **Home → Reboot & recovery**. Turn **Disable system optimization** back **OFF** afterward — granted permissions persist across reboots. A USB script ([`tools/setup-coloros17.sh`](tools/setup-coloros17.sh)) is also included.
+- **Revamped 3-tab UI (`Home`, `Tuning`, `About`):** Clean Material 3 tonal hierarchy, live status hero card, segmented `Google Wallet` / `Camera` selector, Auto / Light / Dark / AMOLED modes with a 1-tap theme pill on Home, and progressive disclosure for one-time setup tools.
+- **Optional boot companion:** Opt-in once-per-boot **Connect Tailscale on boot** toggle on **Home → Reboot & recovery** (guarded by `BOOT_COUNT`).
+
+## Tested devices
+
+| Device | Firmware / OS | Root | Status | Notes |
+|---|---|---|---|---|
+| **OPPO Find N5 (CN `PKH110`)** | ColorOS `17.0.1` / Android `17` | No | **Tested & verified** | Hold power → Gemini, Hold gesture bar → Circle to Search, Double-press power → Google Wallet (unlocked & directly over lock screen), Swipe-down search → Google, hands-free reboot recovery, Tailscale auto-connect on boot. |
+| OPPO Find X8 Ultra (`PKJ110`) | ColorOS `16.0.10.501` / Android `16` | No | Upstream baseline | Validated by upstream `joeyandu/ColorGoogle`; not re-tested on this fork's `17.0.1-cn-auto` changes. |
+
+> **Compatibility note:** Only the **OPPO Find N5 CN (`PKH110`, ColorOS 17.0.1)** has been directly tested with this fork. Other ColorOS / OnePlus / Realme models and OS versions are untested and may behave differently.
+
+## Quick setup (ColorOS 17 CN)
+
+1. Download and install the APK from the [latest release (`v17.0.1-cn-auto`)](https://github.com/Bruno-Alumn/ColorGoogle/releases/tag/v17.0.1-cn-auto) *(if you previously installed upstream `joeyandu/ColorGoogle`, uninstall it first due to a different signing key)*.
+2. Enable **Developer options** → turn ON **USB debugging** (leave it on so `adbd` stays alive) and temporarily turn ON **Disable system optimization**.
+3. **No-PC route:** Open ColorGoogle → tap **No-PC setup** (or go to **Home → Reboot & recovery**) → **Pair wireless ADB** → **Auto-provision ColorOS 17 (No PC)**.
+   **Or USB route:** Connect to a computer and run `./tools/setup-coloros17.sh`.
+4. Turn **Disable system optimization** back **OFF** and turn **Wireless debugging** **OFF** — ColorGoogle will now self-recover automatically after reboots.
+5. In ColorOS Settings, allow **Auto launch**, **Associated launch**, and **Allow background activity** for ColorGoogle (and Google / Gemini), and allow **Lock screen cover** under *App info → Google Wallet → Permissions* for lock-screen Wallet.
+
+---
 
 **English** | [简体中文](README.zh-CN.md)
 
 ## Choose your app
 
 - **Only double-press power → camera:** [ColorCamera setup](docs/COLORCAMERA.md) · [1.0.0 preview APK](https://github.com/joeyandu/ColorGoogle/releases/tag/colorcamera-v1.0.0). Independent package; no Google apps or log-reading permission. Standalone-device tests pending.
-- **Gemini, Circle to Search and Google Search:** ColorGoogle, documented below. ColorGoogle 16.3.0 remains the published stable release; newer source changes are described separately.
+- **Gemini, Circle to Search, Google Wallet & Google Search:** ColorGoogle (`v17.0.1-cn-auto` fork above; upstream stable release is `16.3.0`).
 - Install both if desired, but **turn off one main service before activating the other**. They cannot own the system activity interceptor together.
-
-
-**Bring Gemini and Circle to Search to familiar ColorOS controls.** Hold the power button—even with the screen off—to open Gemini; hold the bottom gesture bar for Circle to Search; redirect the existing launcher search button to Google Search.
-
-[Download 16.3.0](https://github.com/joeyandu/ColorGoogle/releases/tag/v16.3.0) · [Installation](#installation-computer-adb-recommended) · [Agent prompts](#how-to-use-with-an-agent) · [Troubleshooting](#troubleshooting) · [Changes](CHANGELOG.md)
 
 ColorGoogle is an **open-source modification of [MindTrigger Assist v16.2.0](https://github.com/evokermc098-coder/MindTriggerAssist/tree/v16.2.0)** by **EvokerUniverse**. Its Circle to Search bridge derives from upstream's [MiCTS](https://github.com/parallelcc/MiCTS) integration by parallelcc. The combined application remains **GPL-3.0-only**. You can study, modify, build and redistribute it under that license; redistributed binaries must satisfy the corresponding-source requirements. See [LICENSE](LICENSE), [NOTICE](NOTICE.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 

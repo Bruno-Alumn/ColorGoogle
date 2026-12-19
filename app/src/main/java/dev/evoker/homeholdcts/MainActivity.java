@@ -133,11 +133,11 @@ public class MainActivity extends Activity {
     // One visual grid for every tab.  These values deliberately live beside
     // the UI-only constants: changing them must never affect setup or watcher
     // behavior.
-    private static final int UI_PAGE_SIDE_DP = 20;
-    private static final int UI_PAGE_TOP_DP = 12;
-    private static final int UI_PAGE_BOTTOM_DP = 32;
+    private static final int UI_PAGE_SIDE_DP = 18;
+    private static final int UI_PAGE_TOP_DP = 10;
+    private static final int UI_PAGE_BOTTOM_DP = 28;
     private static final int UI_CARD_GAP_DP = 14;
-    private static final int UI_CARD_RADIUS_DP = 20;
+    private static final int UI_CARD_RADIUS_DP = 24;
     private static final int UI_NESTED_CARD_RADIUS_DP = 16;
 
     private int currentTab = TAB_SETUP;
@@ -257,7 +257,12 @@ private final ServiceConnection watcherConnection =
     private View betaPage;
     private MaterialSwitch doublePowerToggle;
     private RadioGroup doublePowerChoices;
+    private LinearLayout doublePowerSegmentBar;
+    private TextView doublePowerWalletSeg;
+    private TextView doublePowerCameraSeg;
+    private String doublePowerSelectedTarget = DoublePowerRoute.WALLET;
     private TextView doublePowerStatus;
+    private TextView doublePowerDiagStatus;
     private boolean doublePowerRendering, doublePowerBusy;
     private final int walletChoiceId = View.generateViewId(), cameraChoiceId = View.generateViewId();
     private MaterialSwitch desktopSearchToggle;
@@ -267,9 +272,22 @@ private final ServiceConnection watcherConnection =
     private MaterialSwitch wirelessToggle;
     private MaterialSwitch autoWifiAdbToggle;
     private TextView wirelessStatus;
+    private TextView wirelessChipPaired;
+    private TextView wirelessChipSecure;
+    private TextView wirelessChipBoot;
+    private LinearLayout wirelessSetupActions;
     private boolean wirelessRendering;
     private boolean desktopSearchRendering;
     private boolean desktopSearchBusy;
+    private View heroStatusEmblem;
+    private TextView heroStatusGlyph;
+    private TextView heroChipHelper;
+    private TextView heroChipWallet;
+    private TextView heroChipBoot;
+    private LinearLayout notificationBanner;
+    private MaterialButton stopAllButton;
+    private TextView checklistSummaryText;
+    private TextView checklistBadge;
     private final java.util.concurrent.ExecutorService desktopSearchIo =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Runnable desktopSearchPoll = new Runnable() {
@@ -628,6 +646,12 @@ protected void onStop() {
                 0,
                 1f));
 
+        View navDivider = new View(this);
+        navDivider.setBackgroundColor(subtleOutline());
+        root.addView(navDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.max(1, dp(0.75f))));
+
         bottomNav = new BottomNavigationView(this);
         bottomNav.setBackgroundColor(surfaceContainer);
         bottomNav.setItemIconTintList(makeNavColorStateList());
@@ -641,7 +665,7 @@ protected void onStop() {
 
         Menu menu = bottomNav.getMenu();
         menu.add(Menu.NONE, TAB_SETUP, Menu.NONE, tr("Home"))
-                .setIcon(R.drawable.ic_setup);
+                .setIcon(R.drawable.ic_home);
         menu.add(Menu.NONE, TAB_ADVANCED, Menu.NONE, tr("Tuning"))
                 .setIcon(R.drawable.ic_advanced);
         menu.add(Menu.NONE, TAB_ABOUT, Menu.NONE, tr("About"))
@@ -829,25 +853,33 @@ protected void onStop() {
     }
 
     /**
-     * Permanent post-onboarding Setup tab. It deliberately reuses the same
-     * action builders/verifiers as the one-time wizard so state and behavior
-     * cannot drift between onboarding and the normal app UI.
+     * Permanent post-onboarding Home tab. Reuses the same action builders and
+     * verifiers as the one-time wizard so state and behavior never drift.
      */
     private View buildMainSetupPage() {
         ScrollView scroll = pageScroll();
         LinearLayout root = pageRoot();
 
-        addTopBar(root, "ColorGoogle", "V" + BuildConfig.VERSION_NAME);
+        addTopBar(root, "ColorGoogle", "ColorOS 17 · Google controls");
 
-        // 1. Primary controls right at the top: Service Run/Stop, Shortcuts, Recovery & Boot.
+        // 1. Live hero status card
         addRunCard(root);
-        root.addView(buildShortcutsCard(), margins(0, 0, 0, 14));
-        root.addView(buildWirelessRecoveryCard(), margins(0, 0, 0, 14));
 
-        // 2. Collapsible detailed setup & health checklist (keeps Home clean once configured).
+        // 2. Controls
+        root.addView(sectionLabel("CONTROLS"), margins(6, 4, 6, 8));
+        root.addView(buildShortcutsCard(), margins(0, 0, 0, 18));
+
+        // 3. Reboot & recovery
+        root.addView(sectionLabel("REBOOT & RECOVERY"), margins(6, 0, 6, 8));
+        root.addView(buildWirelessRecoveryCard(), margins(0, 0, 0, 18));
+
+        // 4. Collapsible Setup & Health checklist (quiet 1-row disclosure when healthy)
+        root.addView(sectionLabel("SYSTEM HEALTH"), margins(6, 0, 6, 8));
         MaterialCardView checklistCard = sectionCard();
-        LinearLayout checklistBody = sectionBody();
+        LinearLayout checklistWrapper = column();
+
         LinearLayout checklistDetails = column();
+        checklistDetails.setPadding(dp(16), dp(4), dp(16), dp(16));
         checklistDetails.setVisibility(View.GONE);
 
         addStep1(checklistDetails);
@@ -857,18 +889,41 @@ protected void onStop() {
         checklistDetails.addView(buildColorOsPermissionMonitoringWarning(),
                 margins(0, 0, 0, 4));
 
-        MaterialButton toggleChecklist = outlinedButton("Show setup & health checklist");
-        toggleChecklist.setOnClickListener(v -> {
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setPadding(dp(18), dp(16), dp(16), dp(16));
+        applySelectableRipple(headerRow);
+
+        headerRow.addView(iconBadge(R.drawable.ic_shield_boot, primary), iconBadgeParams());
+
+        LinearLayout headerCopy = column();
+        headerCopy.addView(rowTitle("Setup & permissions"));
+        checklistSummaryText = supporting("Checking ColorOS & Google prerequisites…");
+        headerCopy.addView(checklistSummaryText, margins(0, 2, 0, 0));
+        headerRow.addView(headerCopy, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        checklistBadge = statusChip("Checking", onSurfaceVariant, softTint(onSurfaceVariant, 22, 32));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.setMarginStart(dp(8));
+        headerRow.addView(checklistBadge, badgeLp);
+
+        ImageView chevron = chevronView();
+        LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        chevLp.setMarginStart(dp(4));
+        headerRow.addView(chevron, chevLp);
+
+        headerRow.setOnClickListener(v -> {
             boolean show = checklistDetails.getVisibility() != View.VISIBLE;
             checklistDetails.setVisibility(show ? View.VISIBLE : View.GONE);
-            toggleChecklist.setText(tr(show ? "Hide setup & health checklist" : "Show setup & health checklist"));
+            chevron.animate().rotation(show ? 90f : 0f).setDuration(180L).start();
         });
-        checklistBody.addView(text("Setup & health", 18, onSurface, Typeface.BOLD));
-        checklistBody.addView(supporting("Permissions, ColorOS gesture entry point, and background checks."),
-                margins(0, 4, 0, 10));
-        checklistBody.addView(toggleChecklist);
-        checklistBody.addView(checklistDetails, margins(0, 12, 0, 0));
-        checklistCard.addView(checklistBody);
+
+        checklistWrapper.addView(headerRow, matchWrap());
+        checklistWrapper.addView(checklistDetails, matchWrap());
+        checklistCard.addView(checklistWrapper);
         root.addView(checklistCard, margins(0, 0, 0, UI_CARD_GAP_DP));
 
         scroll.addView(root, new ScrollView.LayoutParams(
@@ -879,14 +934,10 @@ protected void onStop() {
 
     private View buildShortcutsCard() {
         MaterialCardView card = sectionCard();
-        LinearLayout body = sectionBody();
-        body.addView(text("Shortcuts", 20, onSurface, Typeface.BOLD));
-        body.addView(supporting("Hold bottom gesture bar for Circle to Search; customize the rest below."),
-                margins(0, 4, 0, 12));
+        LinearLayout body = column();
 
+        // 1. Hold power -> Gemini
         MaterialSwitch powerGemini = new MaterialSwitch(this);
-        powerGemini.setText(tr("Hold power → Gemini"));
-        powerGemini.setTextColor(onSurface);
         powerGemini.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_POWER_GEMINI_EXPERIMENTAL, DEFAULT_POWER_GEMINI_EXPERIMENTAL));
         powerGemini.setOnCheckedChangeListener((button, checked) -> {
@@ -894,48 +945,136 @@ protected void onStop() {
                     .edit().putBoolean(PREF_POWER_GEMINI_EXPERIMENTAL, checked).apply();
             syncWatcherPrefs();
         });
-        body.addView(powerGemini);
+        body.addView(settingSwitchRow(
+                R.drawable.ic_power_hold,
+                "Hold power",
+                "Launch Gemini, even from a black screen",
+                powerGemini));
 
+        body.addView(rowDivider(true));
+
+        // 2. Double-press power -> Google Wallet / Camera
         doublePowerToggle = new MaterialSwitch(this);
-        doublePowerToggle.setText(tr("Double-press power"));
-        doublePowerToggle.setTextColor(onSurface);
-        doublePowerChoices = new RadioGroup(this);
-        doublePowerChoices.setOrientation(RadioGroup.HORIZONTAL);
-        for (String target : new String[]{DoublePowerRoute.WALLET, DoublePowerRoute.CAMERA}) {
-            MaterialRadioButton button = new MaterialRadioButton(this);
-            button.setId(DoublePowerRoute.WALLET.equals(target) ? walletChoiceId : cameraChoiceId);
-            button.setText(DoublePowerRoute.WALLET.equals(target) ? "Google Wallet" : "Camera");
-            button.setTextColor(onSurface);
-            button.setPadding(0, 0, dp(16), 0);
-            doublePowerChoices.addView(button);
-        }
-        doublePowerToggle.setChecked(getSharedPreferences(PREFS, 0).getBoolean(DoublePowerRoute.PREF_ENABLED, false));
-        doublePowerChoices.check(DoublePowerRoute.CAMERA.equals(getSharedPreferences(PREFS, 0)
-                .getString(DoublePowerRoute.PREF_TARGET, DoublePowerRoute.WALLET)) ? cameraChoiceId : walletChoiceId);
-        doublePowerChoices.setVisibility(doublePowerToggle.isChecked() ? View.VISIBLE : View.GONE);
+        boolean dpEnabled = getSharedPreferences(PREFS, 0).getBoolean(DoublePowerRoute.PREF_ENABLED, false);
+        doublePowerSelectedTarget = getSharedPreferences(PREFS, 0)
+                .getString(DoublePowerRoute.PREF_TARGET, DoublePowerRoute.WALLET);
+        doublePowerToggle.setChecked(dpEnabled);
         doublePowerToggle.setOnCheckedChangeListener((b, checked) -> {
             if (!doublePowerRendering) refreshDoublePower(checked, null);
         });
-        doublePowerChoices.setOnCheckedChangeListener((group, id) -> {
-            if (!doublePowerRendering) refreshDoublePower(true, id == cameraChoiceId ? DoublePowerRoute.CAMERA : DoublePowerRoute.WALLET);
-        });
-        body.addView(doublePowerToggle, margins(0, 4, 0, 0));
-        body.addView(doublePowerChoices, margins(8, 0, 0, 2));
-        doublePowerStatus = supporting("Checking double-press shortcut…");
-        body.addView(doublePowerStatus, margins(0, 2, 0, 8));
+        body.addView(settingSwitchRow(
+                R.drawable.ic_wallet,
+                "Double-press power",
+                "Google Wallet over lock screen, or Camera",
+                doublePowerToggle));
 
+        // Full-width balanced 2-option segmented selector
+        doublePowerSegmentBar = new LinearLayout(this);
+        doublePowerSegmentBar.setOrientation(LinearLayout.HORIZONTAL);
+        doublePowerSegmentBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        doublePowerSegmentBar.setBackground(roundRect(surfaceContainerHigh, 14));
+
+        doublePowerWalletSeg = buildSegmentOption("Google Wallet", DoublePowerRoute.WALLET);
+        doublePowerCameraSeg = buildSegmentOption("Camera", DoublePowerRoute.CAMERA);
+        LinearLayout.LayoutParams segLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        segLeft.setMarginEnd(dp(3));
+        LinearLayout.LayoutParams segRight = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        segRight.setMarginStart(dp(3));
+        doublePowerSegmentBar.addView(doublePowerWalletSeg, segLeft);
+        doublePowerSegmentBar.addView(doublePowerCameraSeg, segRight);
+        updateDoublePowerSegments(doublePowerSelectedTarget, true);
+        doublePowerSegmentBar.setVisibility(dpEnabled ? View.VISIBLE : View.GONE);
+        body.addView(doublePowerSegmentBar, margins(18, 2, 18, 6));
+
+        doublePowerStatus = text("Checking shortcut status…", 12, onSurfaceVariant, Typeface.NORMAL);
+        doublePowerStatus.setLineSpacing(dp(1), 1.15f);
+        body.addView(doublePowerStatus, margins(20, 0, 18, 12));
+
+        body.addView(rowDivider(true));
+
+        // 3. Hold bottom gesture bar -> Circle to Search (always on when service runs)
+        LinearLayout ctsRow = new LinearLayout(this);
+        ctsRow.setOrientation(LinearLayout.HORIZONTAL);
+        ctsRow.setGravity(Gravity.CENTER_VERTICAL);
+        ctsRow.setPadding(dp(18), dp(14), dp(18), dp(14));
+        ctsRow.addView(iconBadge(R.drawable.ic_circle_search, primary), iconBadgeParams());
+        LinearLayout ctsCopy = column();
+        ctsCopy.addView(rowTitle("Hold gesture bar"));
+        ctsCopy.addView(supporting("Circle to Search over any screen"), margins(0, 2, 0, 0));
+        ctsRow.addView(ctsCopy, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ctsPill = statusChip("Active", success, softTint(success, 24, 38));
+        LinearLayout.LayoutParams ctsPillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctsPillLp.setMarginStart(dp(10));
+        ctsRow.addView(ctsPill, ctsPillLp);
+        body.addView(ctsRow, matchWrap());
+
+        body.addView(rowDivider(true));
+
+        // 4. Swipe-down search -> Google
         desktopSearchToggle = new MaterialSwitch(this);
-        desktopSearchToggle.setText(tr("Swipe-down search → Google"));
-        desktopSearchToggle.setTextColor(onSurface);
         desktopSearchToggle.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(DesktopSearchBridge.PREF, false));
         desktopSearchToggle.setOnCheckedChangeListener((button, checked) -> {
             if (!desktopSearchRendering) refreshDesktopSearch(checked);
         });
-        body.addView(desktopSearchToggle, margins(0, 2, 0, 0));
+        body.addView(settingSwitchRow(
+                R.drawable.ic_search_swipe,
+                "Home swipe search",
+                "Redirect ColorOS launcher search to Google",
+                desktopSearchToggle));
 
         card.addView(body);
         return card;
+    }
+
+    private TextView buildSegmentOption(String label, String target) {
+        TextView seg = text(label, 13.5f, onSurfaceVariant, Typeface.BOLD);
+        seg.setSingleLine(true);
+        seg.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        seg.setGravity(Gravity.CENTER);
+        seg.setPadding(dp(10), dp(10), dp(10), dp(10));
+        seg.setClickable(true);
+        seg.setFocusable(true);
+        seg.setOnClickListener(v -> {
+            if (!doublePowerRendering && !doublePowerBusy) {
+                refreshDoublePower(true, target);
+            }
+        });
+        return seg;
+    }
+
+    private void updateDoublePowerSegments(String target, boolean enabled) {
+        doublePowerSelectedTarget = target;
+        boolean wallet = !DoublePowerRoute.CAMERA.equals(target);
+        if (doublePowerWalletSeg != null) {
+            styleSegmentView(doublePowerWalletSeg, wallet, enabled);
+        }
+        if (doublePowerCameraSeg != null) {
+            styleSegmentView(doublePowerCameraSeg, !wallet, enabled);
+        }
+    }
+
+    private void styleSegmentView(TextView seg, boolean selected, boolean enabled) {
+        boolean dark = ThemeManager.isDark(this);
+        if (selected) {
+            int bg = dark ? primaryContainer : surfaceContainer;
+            int fg = dark ? onPrimaryContainer : primary;
+            android.graphics.drawable.GradientDrawable gd = roundRect(bg, 11);
+            if (!dark) {
+                gd.setStroke(Math.max(1, dp(0.75f)), subtleOutline());
+            }
+            seg.setBackground(gd);
+            seg.setTextColor(fg);
+            seg.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        } else {
+            seg.setBackground(null);
+            seg.setTextColor(onSurfaceVariant);
+            seg.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        }
+        seg.setEnabled(enabled);
+        seg.setAlpha(enabled ? 1f : 0.55f);
     }
 
     private interface SetupPageBuilder {
@@ -1140,22 +1279,31 @@ protected void onStop() {
         ScrollView scroll = pageScroll();
         LinearLayout root = pageRoot();
 
-        addTopBar(root, "Tuning", "Behavior & diagnostics");
+        addTopBar(root, "Tuning", "Haptics, timing & diagnostics");
 
+        // 1. Feedback & timing
+        root.addView(sectionLabel("FEEDBACK & TIMING"), margins(6, 4, 6, 8));
         MaterialCardView runtime = sectionCard();
-        LinearLayout runtimeBody = sectionBody();
-
-        runtimeBody.addView(text("Haptics & timing", 20, onSurface, Typeface.BOLD));
+        LinearLayout runtimeBody = column();
 
         int current = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(PREF_CTS_DELAY_MS, DEFAULT_CTS_DELAY_MS);
         current = Math.max(0, Math.min(MAX_CTS_DELAY_MS, current));
 
-        TextView delayTitle = miniTitle("Activation delay");
-        runtimeBody.addView(delayTitle, margins(0, 10, 0, 0));
+        LinearLayout sliderBlock = column();
+        sliderBlock.setPadding(dp(18), dp(16), dp(18), dp(10));
 
-        TextView delayValue = supporting(current + " ms");
-        runtimeBody.addView(delayValue, margins(0, 3, 0, 2));
+        LinearLayout delayHeader = new LinearLayout(this);
+        delayHeader.setOrientation(LinearLayout.HORIZONTAL);
+        delayHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout delayCopy = column();
+        delayCopy.addView(rowTitle("Activation delay"));
+        delayCopy.addView(supporting("Wait briefly before launching Circle to Search"), margins(0, 2, 0, 0));
+        delayHeader.addView(delayCopy, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView delayValue = statusChip(current + " ms", primary, softTint(primary, 24, 38));
+        delayHeader.addView(delayValue);
+        sliderBlock.addView(delayHeader, matchWrap());
 
         Slider slider = new Slider(this);
         slider.setValueFrom(0f);
@@ -1171,11 +1319,12 @@ protected void onStop() {
                 syncWatcherPrefs();
             }
         });
-        runtimeBody.addView(slider, margins(0, 2, 0, 8));
+        sliderBlock.addView(slider, margins(0, 8, 0, 0));
+        runtimeBody.addView(sliderBlock, matchWrap());
+
+        runtimeBody.addView(rowDivider(false));
 
         MaterialSwitch vibration = new MaterialSwitch(this);
-        vibration.setText(tr("Vibrate on activation"));
-        vibration.setTextColor(onSurface);
         vibration.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_VIBRATE_ON_CTS, DEFAULT_VIBRATE_ON_CTS));
         vibration.setOnCheckedChangeListener((button, checked) -> {
@@ -1183,11 +1332,15 @@ protected void onStop() {
                     .edit().putBoolean(PREF_VIBRATE_ON_CTS, checked).apply();
             syncWatcherPrefs();
         });
-        runtimeBody.addView(vibration);
+        runtimeBody.addView(settingSwitchRow(
+                0,
+                "Vibrate on activation",
+                "Subtle tactile confirmation when triggered",
+                vibration));
+
+        runtimeBody.addView(rowDivider(false));
 
         MaterialSwitch activationSound = new MaterialSwitch(this);
-        activationSound.setText(tr("Request sound"));
-        activationSound.setTextColor(onSurface);
         activationSound.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_SOUND_ON_ACTIVATION, DEFAULT_SOUND_ON_ACTIVATION));
         activationSound.setOnCheckedChangeListener((button, checked) -> {
@@ -1195,11 +1348,21 @@ protected void onStop() {
                     .edit().putBoolean(PREF_SOUND_ON_ACTIVATION, checked).apply();
             syncWatcherPrefs();
         });
-        runtimeBody.addView(activationSound, margins(0, 4, 0, 0));
+        runtimeBody.addView(settingSwitchRow(
+                0,
+                "Activation sound",
+                "Play a short audio cue on launch",
+                activationSound));
+
+        runtime.addView(runtimeBody);
+        root.addView(runtime, margins(0, 0, 0, 18));
+
+        // 2. Gesture overrides
+        root.addView(sectionLabel("GESTURE OVERRIDES"), margins(6, 0, 6, 8));
+        MaterialCardView overrides = sectionCard();
+        LinearLayout overridesBody = column();
 
         MaterialSwitch swapActions = new MaterialSwitch(this);
-        swapActions.setText(tr("Swap Circle to Search ↔ Gemini"));
-        swapActions.setTextColor(onSurface);
         swapActions.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_SWAP_CTS_ASSISTANT_EXPERIMENTAL, DEFAULT_SWAP_CTS_ASSISTANT_EXPERIMENTAL));
         swapActions.setOnCheckedChangeListener((button, checked) -> {
@@ -1207,11 +1370,15 @@ protected void onStop() {
                     .edit().putBoolean(PREF_SWAP_CTS_ASSISTANT_EXPERIMENTAL, checked).apply();
             syncWatcherPrefs();
         });
-        runtimeBody.addView(swapActions, margins(0, 4, 0, 0));
+        overridesBody.addView(settingSwitchRow(
+                0,
+                "Swap Circle to Search ↔ Gemini",
+                "Gesture bar opens Gemini; power hold opens Circle to Search",
+                swapActions));
+
+        overridesBody.addView(rowDivider(false));
 
         MaterialSwitch voiceWake = new MaterialSwitch(this);
-        voiceWake.setText(tr("Wakeup with voice"));
-        voiceWake.setTextColor(onSurface);
         voiceWake.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_VOICE_WAKE_ASSISTANT_EXPERIMENTAL, DEFAULT_VOICE_WAKE_ASSISTANT_EXPERIMENTAL));
         voiceWake.setOnCheckedChangeListener((button, checked) -> {
@@ -1219,11 +1386,15 @@ protected void onStop() {
                     .edit().putBoolean(PREF_VOICE_WAKE_ASSISTANT_EXPERIMENTAL, checked).apply();
             syncWatcherPrefs();
         });
-        runtimeBody.addView(voiceWake, margins(0, 4, 0, 0));
+        overridesBody.addView(settingSwitchRow(
+                0,
+                "Voice wake to Gemini",
+                "Redirect ColorOS voice wake detection to Gemini",
+                voiceWake));
+
+        overridesBody.addView(rowDivider(false));
 
         MaterialSwitch quickRecoveryToggle = new MaterialSwitch(this);
-        quickRecoveryToggle.setText(tr("Show Quick Settings recovery tile"));
-        quickRecoveryToggle.setTextColor(onSurface);
         quickRecoveryToggle.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_BETA_QUICK_SETTINGS_LOG_RECOVERY, DEFAULT_BETA_QUICK_SETTINGS_LOG_RECOVERY));
         quickRecoveryToggle.setOnCheckedChangeListener((button, checked) -> {
@@ -1231,45 +1402,64 @@ protected void onStop() {
                     .edit().putBoolean(PREF_BETA_QUICK_SETTINGS_LOG_RECOVERY, checked).apply();
             setLogSessionRecoveryTileEnabled(checked);
         });
-        runtimeBody.addView(quickRecoveryToggle, margins(0, 4, 0, 0));
+        overridesBody.addView(settingSwitchRow(
+                0,
+                "Quick Settings recovery tile",
+                "Add a one-tap log-session tile to your shade",
+                quickRecoveryToggle));
 
-        runtime.addView(runtimeBody);
-        root.addView(runtime, margins(0, 0, 0, 14));
+        overrides.addView(overridesBody);
+        root.addView(overrides, margins(0, 0, 0, 18));
 
+        // 3. Activation sounds
+        root.addView(sectionLabel("ACTIVATION SOUNDS"), margins(6, 0, 6, 8));
         MaterialCardView sounds = sectionCard();
         LinearLayout soundsBody = sectionBody();
-        soundsBody.addView(text("Activation sounds", 20, onSurface, Typeface.BOLD));
-        soundsBody.addView(supporting("Optional custom local clips (max 3s)."), margins(0, 4, 0, 10));
+        soundsBody.addView(supporting("Optional custom local clips (trimmed to 3 seconds max)."),
+                margins(0, 0, 0, 12));
         soundsBody.addView(buildActivationSoundPicker(false));
         soundsBody.addView(buildActivationSoundPicker(true), margins(0, 10, 0, 0));
         sounds.addView(soundsBody);
-        root.addView(sounds, margins(0, 0, 0, 14));
+        root.addView(sounds, margins(0, 0, 0, 18));
 
+        // 4. Diagnostics & tools
+        root.addView(sectionLabel("DIAGNOSTICS & TOOLS"), margins(6, 0, 6, 8));
         MaterialCardView diag = sectionCard();
         LinearLayout diagBody = sectionBody();
-        diagBody.addView(text("Diagnostics & tools", 20, onSurface, Typeface.BOLD));
 
-        desktopSearchStatus = supporting("Checking the ADB agent…");
-        diagBody.addView(desktopSearchStatus, margins(0, 8, 0, 6));
-        assistantDiagnosticsStatus = supporting("Reading assistant diagnostics…");
-        diagBody.addView(assistantDiagnosticsStatus, margins(0, 0, 0, 12));
+        LinearLayout telemetryBox = column();
+        telemetryBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        telemetryBox.setBackground(roundRect(surfaceContainerHigh, 14));
 
-        MaterialButton copyAgentCmd = outlinedButton("Copy ADB activation command");
+        desktopSearchStatus = text("Checking the ADB agent…", 12.5f, onSurface, Typeface.NORMAL);
+        desktopSearchStatus.setLineSpacing(dp(1.5f), 1.18f);
+        telemetryBox.addView(desktopSearchStatus);
+
+        doublePowerDiagStatus = text("", 12f, onSurfaceVariant, Typeface.NORMAL);
+        doublePowerDiagStatus.setVisibility(View.GONE);
+        telemetryBox.addView(doublePowerDiagStatus, margins(0, 6, 0, 0));
+
+        assistantDiagnosticsStatus = text("Reading assistant diagnostics…", 12f, onSurfaceVariant, Typeface.NORMAL);
+        assistantDiagnosticsStatus.setLineSpacing(dp(1), 1.15f);
+        telemetryBox.addView(assistantDiagnosticsStatus, margins(0, 6, 0, 0));
+        diagBody.addView(telemetryBox, margins(0, 0, 0, 14));
+
+        LinearLayout copyRow = weightedButtonRow();
+        MaterialButton copyAgentCmd = outlinedButton("Copy ADB cmd");
         copyAgentCmd.setOnClickListener(v -> {
             copy("ColorGoogle desktop search", DesktopSearchActivation.command());
             Toast.makeText(this, "Copied ADB activation command.", Toast.LENGTH_SHORT).show();
         });
-        diagBody.addView(copyAgentCmd);
-
-        MaterialButton copyPc = outlinedButton("Copy PC one-shot setup");
+        MaterialButton copyPc = outlinedButton("Copy PC setup");
         copyPc.setOnClickListener(v -> copy("ColorGoogle one-shot", SetupCommands.pcOneShot(getPackageName())));
-        diagBody.addView(copyPc, margins(0, 8, 0, 0));
+        copyRow.addView(copyAgentCmd, weightedButtonParams(0));
+        copyRow.addView(copyPc, weightedButtonParams(8));
+        diagBody.addView(copyRow);
 
-        MaterialButton rerun = outlinedButton("Run legacy Shizuku setup");
+        LinearLayout toolRow = weightedButtonRow();
+        MaterialButton rerun = outlinedButton("Legacy Shizuku");
         rerun.setOnClickListener(v -> bootstrap.runNow());
-        diagBody.addView(rerun, margins(0, 8, 0, 0));
-
-        MaterialButton reset = outlinedButton("Reset manual confirmations");
+        MaterialButton reset = outlinedButton("Reset checks");
         reset.setOnClickListener(v -> {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                     .remove(PREF_GESTURE_CONFIRMED)
@@ -1280,12 +1470,16 @@ protected void onStop() {
             refreshAll();
             showTab(TAB_SETUP);
         });
-        diagBody.addView(reset, margins(0, 8, 0, 14));
+        toolRow.addView(rerun, weightedButtonParams(0));
+        toolRow.addView(reset, weightedButtonParams(8));
+        diagBody.addView(toolRow, margins(0, 8, 0, 12));
 
-        diagBody.addView(miniTitle("Last shell execution"), margins(0, 4, 0, 4));
+        // Collapsible shell log keeps Tuning tidy
+        LinearLayout logSection = column();
+        logSection.setVisibility(View.GONE);
         commandTimeView = supporting(formatLastExecutionTime());
         commandTimeView.setTextColor(onSurface);
-        diagBody.addView(commandTimeView, margins(0, 0, 0, 6));
+        logSection.addView(commandTimeView, margins(0, 8, 0, 6));
 
         commandLogView = text(
                 bootstrap.getLastCommandLog(),
@@ -1295,15 +1489,25 @@ protected void onStop() {
         commandLogView.setTypeface(Typeface.MONOSPACE);
         commandLogView.setTextIsSelectable(true);
         commandLogView.setPadding(dp(14), dp(12), dp(14), dp(12));
-        commandLogView.setBackground(roundRect(surfaceContainerHigh, 18));
-        diagBody.addView(commandLogView);
+        commandLogView.setBackground(roundRect(surfaceContainerHigh, 14));
+        logSection.addView(commandLogView);
 
-        MaterialButton copyLog = outlinedButton("Copy shell log");
+        MaterialButton copyLog = compactButton("Copy shell log");
         copyLog.setOnClickListener(v -> copy("ColorGoogle shell result", commandLogView.getText().toString()));
-        diagBody.addView(copyLog, margins(0, 8, 0, 0));
+        logSection.addView(copyLog, margins(0, 8, 0, 0));
+
+        MaterialButton toggleLog = textButton("Show shell execution log");
+        toggleLog.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        toggleLog.setOnClickListener(v -> {
+            boolean show = logSection.getVisibility() != View.VISIBLE;
+            logSection.setVisibility(show ? View.VISIBLE : View.GONE);
+            toggleLog.setText(tr(show ? "Hide shell execution log" : "Show shell execution log"));
+        });
+        diagBody.addView(toggleLog);
+        diagBody.addView(logSection);
 
         diag.addView(diagBody);
-        root.addView(diag, margins(0, 0, 0, 14));
+        root.addView(diag, margins(0, 0, 0, UI_CARD_GAP_DP));
 
         scroll.addView(root);
         return scroll;
@@ -1478,21 +1682,26 @@ protected void onStop() {
         if (doublePowerToggle == null || doublePowerBusy || isDestroyed()) return;
         doublePowerBusy = true;
         doublePowerToggle.setEnabled(false);
-        for (int i = 0; i < doublePowerChoices.getChildCount(); i++) doublePowerChoices.getChildAt(i).setEnabled(false);
+        if (doublePowerChoices != null) {
+            for (int i = 0; i < doublePowerChoices.getChildCount(); i++) doublePowerChoices.getChildAt(i).setEnabled(false);
+        }
+        updateDoublePowerSegments(doublePowerSelectedTarget, false);
         desktopSearchIo.execute(() -> {
             android.content.SharedPreferences prefs = getSharedPreferences(PREFS, 0);
             boolean desired = prefs.getBoolean(DoublePowerRoute.PREF_ENABLED, false);
             String target = prefs.getString(DoublePowerRoute.PREF_TARGET, DoublePowerRoute.WALLET);
-            String message;
+            String homeMessage;
+            String diagMessage = "";
+            boolean activeLive = false;
             try {
                 IDesktopSearchAgent agent = DesktopSearchBridge.agent;
                 if (agent == null || !agent.asBinder().pingBinder()) {
                     if (Boolean.FALSE.equals(requested)) desired = false;
-                    message = "Agent disconnected. Activate with ADB before enabling. Saved choice is retained.";
+                    homeMessage = "Helper disconnected · waiting for auto-recovery";
                 } else {
                     Bundle state = agent.getStatus();
                     if (state.getInt("version") != BuildConfig.VERSION_CODE) {
-                        message = "Agent version is outdated. Reactivate with ADB.";
+                        homeMessage = "Helper outdated · reconnect to update";
                     } else {
                         if (requested != null) {
                             String destination = requestedTarget == null ? target : requestedTarget;
@@ -1503,28 +1712,63 @@ protected void onStop() {
                                 target = destination;
                             }
                         }
-                        message = (state.getBoolean("doublePowerEnabled") ? "Active" : "Not intercepting; original system route")
-                                + " · " + state.getString("lifecycle", "Unknown")
-                                + "\nRequests accepted (UI not verified): " + state.getInt("doublePowerRequests");
+                        boolean enabledNow = state.getBoolean("doublePowerEnabled");
+                        activeLive = enabledNow;
                         String failure = state.getString("doublePowerError", "");
-                        if (!failure.isEmpty()) message += "\n" + failure;
+                        if (!failure.isEmpty()) {
+                            homeMessage = failure;
+                        } else if (enabledNow) {
+                            homeMessage = DoublePowerRoute.CAMERA.equals(target)
+                                    ? "Active · Launches secure Camera on lock screen"
+                                    : "Active · Opens Google Wallet directly over lock screen";
+                        } else {
+                            homeMessage = "Off · Using default ColorOS shortcut";
+                        }
+                        diagMessage = "Double-press: " + (enabledNow ? "active (" + target + ")" : "off")
+                                + " · " + state.getString("lifecycle", "Unknown")
+                                + " · launches: " + state.getInt("doublePowerRequests");
+                        if (!failure.isEmpty()) diagMessage += " · " + failure;
                     }
                 }
-            } catch (Exception e) { message = "Unable to verify double-press status: " + e.getClass().getSimpleName(); }
+            } catch (Exception e) { homeMessage = "Status check failed: " + e.getClass().getSimpleName(); }
             prefs.edit().putBoolean(DoublePowerRoute.PREF_ENABLED, desired).putString(DoublePowerRoute.PREF_TARGET, target).apply();
             final boolean checked = desired;
-            final String chosen = target, status = message;
+            final boolean isLive = activeLive;
+            final String chosen = target, status = homeMessage, diag = diagMessage;
             runOnUiThread(() -> {
                 doublePowerBusy = false;
                 if (isDestroyed()) return;
                 doublePowerRendering = true;
                 doublePowerToggle.setChecked(checked);
-                doublePowerChoices.check(DoublePowerRoute.CAMERA.equals(chosen) ? cameraChoiceId : walletChoiceId);
-                doublePowerChoices.setVisibility(checked ? View.VISIBLE : View.GONE);
+                if (doublePowerChoices != null) {
+                    doublePowerChoices.check(DoublePowerRoute.CAMERA.equals(chosen) ? cameraChoiceId : walletChoiceId);
+                    doublePowerChoices.setVisibility(checked ? View.VISIBLE : View.GONE);
+                }
+                if (doublePowerSegmentBar != null) {
+                    doublePowerSegmentBar.setVisibility(checked ? View.VISIBLE : View.GONE);
+                }
+                updateDoublePowerSegments(chosen, true);
                 doublePowerRendering = false;
                 doublePowerToggle.setEnabled(true);
-                for (int i = 0; i < doublePowerChoices.getChildCount(); i++) doublePowerChoices.getChildAt(i).setEnabled(true);
-                doublePowerStatus.setText(status);
+                if (doublePowerChoices != null) {
+                    for (int i = 0; i < doublePowerChoices.getChildCount(); i++) doublePowerChoices.getChildAt(i).setEnabled(true);
+                }
+                if (doublePowerStatus != null) {
+                    doublePowerStatus.setText(status);
+                    doublePowerStatus.setTextColor(isLive ? success : onSurfaceVariant);
+                }
+                if (doublePowerDiagStatus != null) {
+                    doublePowerDiagStatus.setText(diag);
+                    doublePowerDiagStatus.setVisibility(diag.isEmpty() ? View.GONE : View.VISIBLE);
+                }
+                if (heroChipWallet != null) {
+                    String label = !checked ? "2× Power off"
+                            : DoublePowerRoute.CAMERA.equals(chosen) ? "2× Camera"
+                            : "2× Wallet";
+                    updateStatusChip(heroChipWallet, label,
+                            isLive ? success : onSurfaceVariant,
+                            softTint(isLive ? success : onSurfaceVariant, 24, 36));
+                }
             });
         });
     }
@@ -1566,48 +1810,101 @@ protected void onStop() {
 
     private View buildWirelessRecoveryCard() {
         MaterialCardView card = sectionCard();
-        LinearLayout body = sectionBody();
-        body.addView(text("Auto-recovery & boot", 20, onSurface, Typeface.BOLD));
-        body.addView(supporting("Keeps the helper and Gemini alive across reboots while wireless debugging stays off (keep USB debugging on)."),
-                margins(0, 4, 0, 10));
+        LinearLayout body = column();
+
+        // Compact status header with semantic chips
+        LinearLayout headerBlock = column();
+        headerBlock.setPadding(dp(18), dp(16), dp(18), dp(12));
+
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        wirelessChipPaired = statusChip("Pairing", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+        wirelessChipSecure = statusChip("Auto Wi-Fi", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+        wirelessChipBoot = statusChip("Fast boot", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c1.setMarginEnd(dp(6));
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c2.setMarginEnd(dp(6));
+        chipRow.addView(wirelessChipPaired, c1);
+        chipRow.addView(wirelessChipSecure, c2);
+        chipRow.addView(wirelessChipBoot);
+        headerBlock.addView(chipRow, matchWrap());
+
+        wirelessStatus = supporting("Reading recovery status…");
+        headerBlock.addView(wirelessStatus, margins(0, 8, 0, 0));
+        body.addView(headerBlock, matchWrap());
+
+        body.addView(rowDivider(false));
 
         wirelessToggle = new MaterialSwitch(this);
-        wirelessToggle.setText(tr("Recover automatically when agent exits"));
-        wirelessToggle.setTextColor(onSurface);
         wirelessToggle.setOnCheckedChangeListener((button, enabled) -> {
             if (wirelessRendering) return;
             Bundle data = new Bundle(); data.putBoolean("enabled", enabled);
             wirelessRequest("enable", data);
         });
-        body.addView(wirelessToggle);
+        body.addView(settingSwitchRow(
+                0,
+                "Auto-recover helper",
+                "Restarts automatically after reboot or exit (keep USB debugging on)",
+                wirelessToggle));
+
+        body.addView(rowDivider(false));
 
         autoWifiAdbToggle = new MaterialSwitch(this);
-        autoWifiAdbToggle.setText(tr("Auto-toggle wireless debugging"));
-        autoWifiAdbToggle.setTextColor(onSurface);
         autoWifiAdbToggle.setOnCheckedChangeListener((button, enabled) -> {
             if (wirelessRendering) return;
             Bundle data = new Bundle(); data.putBoolean("enabled", enabled);
             wirelessRequest("set_auto_wifi_adb", data);
         });
-        body.addView(autoWifiAdbToggle, margins(0, 2, 0, 0));
+        body.addView(settingSwitchRow(
+                0,
+                "Auto-toggle wireless debugging",
+                "Turns on briefly to recover, then turns right back off",
+                autoWifiAdbToggle));
+
+        body.addView(rowDivider(false));
 
         MaterialSwitch tailscaleBoot = new MaterialSwitch(this);
-        tailscaleBoot.setText(tr("Auto-connect Tailscale on boot"));
-        tailscaleBoot.setTextColor(onSurface);
         tailscaleBoot.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(BootNotificationListener.PREF_BOOT_AUTO_TAILSCALE, false));
         tailscaleBoot.setOnCheckedChangeListener((button, checked) ->
                 getSharedPreferences(PREFS, MODE_PRIVATE)
                         .edit().putBoolean(BootNotificationListener.PREF_BOOT_AUTO_TAILSCALE, checked).apply());
-        body.addView(tailscaleBoot, margins(0, 2, 0, 0));
+        body.addView(settingSwitchRow(
+                0,
+                "Connect Tailscale on boot",
+                "Reconnects Tailscale VPN once after each reboot",
+                tailscaleBoot));
 
-        wirelessStatus = supporting("Reading recovery status…");
-        wirelessStatus.setPadding(dp(12), dp(10), dp(12), dp(10));
-        wirelessStatus.setBackground(roundRect(surfaceContainerHigh, 14));
-        body.addView(wirelessStatus, margins(0, 10, 0, 12));
+        // Progressive disclosure: show prominent one-time setup buttons only when provisioning is incomplete
+        wirelessSetupActions = column();
+        wirelessSetupActions.setPadding(dp(18), dp(6), dp(18), dp(12));
 
         MaterialButton selfProvision = filledTonalButton("Auto-provision ColorOS 17 (No PC)");
-        selfProvision.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        selfProvision.setOnClickListener(v -> showSelfProvisionDialog());
+        wirelessSetupActions.addView(selfProvision);
+
+        MaterialButton pair = outlinedButton("Pair wireless ADB");
+        pair.setOnClickListener(v -> startLocalWirelessPairing());
+        wirelessSetupActions.addView(pair, margins(0, 8, 0, 0));
+        body.addView(wirelessSetupActions, matchWrap());
+
+        body.addView(rowDivider(false));
+
+        body.addView(disclosureRow(
+                "Pairing & provisioning tools",
+                "Retry recovery, re-run No-PC setup, or manage keys",
+                v -> showWirelessMoreMenu()));
+
+        card.addView(body);
+        return card;
+    }
+
+    private void showSelfProvisionDialog() {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("ColorOS 17 self-provisioning")
                 .setMessage("Uses your local wireless ADB pairing to grant READ_LOGS & WRITE_SECURE_SETTINGS, enable the instant boot listener, disable competing Breeno overlays, and disable the 7-day ADB timeout.\n\nBefore running:\n1. Pair ColorGoogle once.\n2. Temporarily turn ON 'Disable system optimization' in Developer options (turn it back OFF right after).\n3. Keep Wireless debugging ON during this step.")
                 .setNegativeButton("Cancel", null)
@@ -1615,55 +1912,44 @@ protected void onStop() {
                     wirelessRequest("self_provision", null);
                     new android.os.Handler(android.os.Looper.getMainLooper())
                             .postDelayed(() -> wirelessRequest("status", null), 4500L);
-                }).show());
-        body.addView(selfProvision);
+                }).show();
+    }
 
-        LinearLayout actionRow = new LinearLayout(this);
-        actionRow.setOrientation(LinearLayout.HORIZONTAL);
-        MaterialButton pair = outlinedButton("Pair wireless ADB");
-        pair.setOnClickListener(v -> {
-            if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
-                Toast.makeText(this, "Allow ColorGoogle notifications first so you can reply with the pairing code.", Toast.LENGTH_LONG).show();
-                startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
-                return;
-            }
-            wirelessRequest("prepare_pair", null);
-            Toast.makeText(this, "Open Wireless debugging → Pair device with pairing code, then reply to ColorGoogle's notification.", Toast.LENGTH_LONG).show();
-            openWirelessSettings();
-        });
-        MaterialButton more = outlinedButton("More…");
-        more.setOnClickListener(v -> showWirelessMoreMenu());
-        LinearLayout.LayoutParams pairLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
-        pairLp.setMarginEnd(dp(8));
-        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
-        actionRow.addView(pair, pairLp);
-        actionRow.addView(more, moreLp);
-        body.addView(actionRow, margins(0, 8, 0, 0));
-
-        card.addView(body);
-        return card;
+    private void startLocalWirelessPairing() {
+        if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            Toast.makeText(this, "Allow ColorGoogle notifications first so you can reply with the pairing code.", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            return;
+        }
+        wirelessRequest("prepare_pair", null);
+        Toast.makeText(this, "Open Wireless debugging → Pair device with pairing code, then reply to ColorGoogle's notification.", Toast.LENGTH_LONG).show();
+        openWirelessSettings();
     }
 
     private void showWirelessMoreMenu() {
         String[] items = {
                 "Retry recovery now",
+                "Auto-provision ColorOS 17 (No PC)",
+                "Pair wireless ADB",
                 "Wireless debugging settings",
                 "Notification access (instant boot)",
                 "Delete local pairing key"
         };
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Recovery options")
+                .setTitle("Pairing & provisioning")
                 .setItems(items, (d, which) -> {
                     if (which == 0) wirelessRequest("retry", null);
-                    else if (which == 1) openWirelessSettings();
-                    else if (which == 2) {
+                    else if (which == 1) showSelfProvisionDialog();
+                    else if (which == 2) startLocalWirelessPairing();
+                    else if (which == 3) openWirelessSettings();
+                    else if (which == 4) {
                         try {
                             startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                         } catch (Exception e) {
                             Toast.makeText(this, "Open Settings → Special app access → Notification access.", Toast.LENGTH_LONG).show();
                         }
-                    } else if (which == 3) {
+                    } else if (which == 5) {
                         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                                 .setTitle("Delete the ColorGoogle pairing key?")
                                 .setMessage("Recovery will be disabled until you pair again.")
@@ -1718,11 +2004,43 @@ protected void onStop() {
                     autoWifiAdbToggle.setChecked(result.getBoolean("autoToggleWifiAdb", true));
                 }
                 wirelessRendering = false;
-                wirelessStatus.setText(result.getString("status", "") + "\n"
-                        + (result.getBoolean("paired") ? "Paired locally" : "Not paired")
-                        + " · Successful recoveries: " + result.getInt("recoveries") + "\n"
-                        + "WRITE_SECURE_SETTINGS: " + (result.getBoolean("writeSecureSettings") ? "granted" : "missing")
-                        + " · Instant boot listener: " + (result.getBoolean("bootListener") ? "active" : "off"));
+                boolean paired = result.getBoolean("paired");
+                boolean writeSecure = result.getBoolean("writeSecureSettings");
+                boolean bootListener = result.getBoolean("bootListener");
+                int recoveries = result.getInt("recoveries");
+                String rawStatus = result.getString("status", "");
+
+                if (wirelessChipPaired != null) {
+                    updateStatusChip(wirelessChipPaired,
+                            paired ? "✓ Paired" : "Not paired",
+                            paired ? success : warning,
+                            softTint(paired ? success : warning, 24, 38));
+                }
+                if (wirelessChipSecure != null) {
+                    updateStatusChip(wirelessChipSecure,
+                            writeSecure ? "✓ Auto Wi-Fi" : "No Wi-Fi perm",
+                            writeSecure ? success : warning,
+                            softTint(writeSecure ? success : warning, 24, 38));
+                }
+                if (wirelessChipBoot != null) {
+                    updateStatusChip(wirelessChipBoot,
+                            bootListener ? "✓ Fast boot" : "Boot listener off",
+                            bootListener ? success : warning,
+                            softTint(bootListener ? success : warning, 24, 38));
+                }
+                boolean fullyProvisioned = paired && writeSecure && bootListener;
+                if (wirelessSetupActions != null) {
+                    wirelessSetupActions.setVisibility(fullyProvisioned ? View.GONE : View.VISIBLE);
+                }
+                if (heroChipBoot != null) {
+                    updateStatusChip(heroChipBoot,
+                            fullyProvisioned ? "Auto-boot" : "Boot setup",
+                            fullyProvisioned ? success : warning,
+                            softTint(fullyProvisioned ? success : warning, 24, 38));
+                }
+                String summary = rawStatus.isEmpty() ? "Ready" : rawStatus;
+                if (recoveries > 0) summary += " · " + recoveries + " recoveries";
+                wirelessStatus.setText(summary);
             });
         });
     }
@@ -1960,251 +2278,144 @@ private View buildAboutPage() {
     ScrollView scroll = pageScroll();
     LinearLayout root = pageRoot();
 
-    addTopBar(root, "About", "Project information");
+    addTopBar(root, "About", "Appearance, language & info");
 
-    MaterialCardView overview = elevatedCard(primaryContainer, 28, 0f);
+    // 1. Branded identity card
+    MaterialCardView overview = elevatedCard(surfaceContainer, UI_CARD_RADIUS_DP, 0f);
+    overview.setStrokeColor(subtleOutline());
+    overview.setStrokeWidth(Math.max(1, dp(0.75f)));
     LinearLayout body = column();
-    body.setPadding(dp(22), dp(22), dp(22), dp(22));
+    body.setPadding(dp(20), dp(20), dp(20), dp(20));
 
-    body.addView(text("ColorGoogle", 24, onPrimaryContainer, Typeface.BOLD));
-    body.addView(supporting("By joeyandu, based on MindTrigger Assist v16.2.0 by EvokerUniverse. Changes include direct power wake, notifications, desktop search, ADB log monitoring and optional local wireless recovery."));
+    LinearLayout brandRow = new LinearLayout(this);
+    brandRow.setOrientation(LinearLayout.HORIZONTAL);
+    brandRow.setGravity(Gravity.CENTER_VERTICAL);
 
-    TextView version = text(
-            tr("Version") + " " + BuildConfig.VERSION_NAME,
-            13,
-            onPrimaryContainer,
-            Typeface.BOLD);
-    version.setPadding(0, dp(4), 0, dp(12));
-    body.addView(version);
+    ImageView appIcon = new ImageView(this);
+    appIcon.setImageResource(R.drawable.colorgoogle_icon);
+    appIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+    iconLp.setMarginEnd(dp(14));
+    brandRow.addView(appIcon, iconLp);
 
-    TextView desc = text(
-            "Open-source ColorOS compatibility utility that maps the configured Home/gesture " +
-            "long press to Circle to Search on supported ColorOS CN builds.",
-            14,
-            onPrimaryContainer,
-            Typeface.NORMAL);
-    desc.setLineSpacing(0, 1.10f);
-    body.addView(desc);
+    LinearLayout brandCopy = column();
+    brandCopy.addView(text("ColorGoogle", 22, onSurface, Typeface.BOLD));
+    TextView verPill = statusChip("v" + BuildConfig.VERSION_NAME, primary, softTint(primary, 24, 38));
+    LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    vp.topMargin = dp(5);
+    brandCopy.addView(verPill, vp);
+    brandRow.addView(brandCopy, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    body.addView(brandRow, matchWrap());
+
+    body.addView(supporting(
+            "Bring Gemini, lock-screen Google Wallet, and Circle to Search to ColorOS CN without root. "
+                    + "ColorOS 17 hands-free fork (Bruno-Alumn/ColorGoogle), based on joeyandu/ColorGoogle and MindTrigger Assist v16.2.0 by EvokerUniverse."),
+            margins(0, 14, 0, 0));
 
     overview.addView(body);
-    root.addView(overview, margins(0, 0, 0, 14));
+    root.addView(overview, margins(0, 0, 0, 18));
 
-    MaterialCardView language = sectionCard();
-    LinearLayout languageBody = sectionBody();
-
-    languageBody.addView(text("Language", 20, onSurface, Typeface.BOLD));
-
-    TextView languageDesc = supporting(
-            "Select the app interface language. Only fully maintained release languages are listed.");
-    languageBody.addView(languageDesc, margins(0, 6, 0, 10));
-
-    MaterialButton languageButton = filledTonalButton(
-            LanguageManager.displayName(this, LanguageManager.get(this)));
-    languageButton.setOnClickListener(v -> showLanguagePicker());
-    languageBody.addView(languageButton);
-
-    TextView translationNote = supporting(
-            "Translations are maintained for the supported release languages. Technical identifiers and Android API names remain untranslated where appropriate.");
-    translationNote.setTextColor(warning);
-    languageBody.addView(translationNote, margins(0, 10, 0, 0));
-
-    language.addView(languageBody);
-    root.addView(language, margins(0, 0, 0, 14));
-
+    // 2. Appearance card (sleek 4-segment bar + accent swatches)
+    root.addView(sectionLabel("APPEARANCE"), margins(6, 0, 6, 8));
     MaterialCardView appearance = sectionCard();
     LinearLayout appearanceBody = sectionBody();
-    appearanceBody.addView(text("Appearance", 20, onSurface, Typeface.BOLD));
 
-    TextView appearanceDesc = supporting(
-            "Choose the Material 3 accent and display mode. The current tab is preserved when the Activity recreates.");
-    appearanceBody.addView(appearanceDesc, margins(0, 6, 0, 12));
+    appearanceBody.addView(rowTitle("Display mode"));
+    appearanceBody.addView(supporting("Auto follows your phone's Dark/Light schedule."), margins(0, 2, 0, 10));
 
-    appearanceBody.addView(miniTitle("Theme color"));
+    LinearLayout modeBar = new LinearLayout(this);
+    modeBar.setOrientation(LinearLayout.HORIZONTAL);
+    modeBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+    modeBar.setBackground(roundRect(surfaceContainerHigh, 14));
+    String[][] modes = {
+            {"Auto", ThemeManager.MODE_SYSTEM},
+            {"Light", ThemeManager.MODE_LIGHT},
+            {"Dark", ThemeManager.MODE_DARK},
+            {"AMOLED", ThemeManager.MODE_NIGHT}
+    };
+    String currentMode = ThemeManager.getMode(this);
+    for (int i = 0; i < modes.length; i++) {
+        String label = modes[i][0];
+        String modeValue = modes[i][1];
+        TextView seg = text(label, 12.5f, onSurfaceVariant, Typeface.NORMAL);
+        seg.setSingleLine(true);
+        seg.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        seg.setGravity(Gravity.CENTER);
+        seg.setPadding(dp(4), dp(10), dp(4), dp(10));
+        seg.setClickable(true);
+        seg.setFocusable(true);
+        styleSegmentView(seg, modeValue.equals(currentMode), true);
+        seg.setOnClickListener(v -> {
+            if (!modeValue.equals(ThemeManager.getMode(this))) {
+                ThemeManager.setMode(this, modeValue);
+                recreatePreservingTab();
+            }
+        });
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (i > 0) segLp.setMarginStart(dp(3));
+        modeBar.addView(seg, segLp);
+    }
+    appearanceBody.addView(modeBar, matchWrap());
+
+    appearanceBody.addView(rowTitle("Accent color"), margins(0, 18, 0, 6));
     addChromeLikeColorPicker(appearanceBody);
-    appearanceBody.addView(miniTitle("Display mode"), margins(0, 16, 0, 0));
-
-
-    LinearLayout modeRow1 = weightedButtonRow();
-    modeRow1.addView(themeModeButton("White", ThemeManager.MODE_LIGHT), weightedButtonParams(0));
-    modeRow1.addView(themeModeButton("System", ThemeManager.MODE_SYSTEM), weightedButtonParams(8));
-    appearanceBody.addView(modeRow1, margins(0, 8, 0, 0));
-
-    LinearLayout modeRow2 = weightedButtonRow();
-    modeRow2.addView(themeModeButton("Dark", ThemeManager.MODE_DARK), weightedButtonParams(0));
-    modeRow2.addView(themeModeButton("Night", ThemeManager.MODE_NIGHT), weightedButtonParams(8));
-    appearanceBody.addView(modeRow2, margins(0, 8, 0, 8));
-
-    TextView modeDesc = supporting(
-            "System is the default and follows your phone's Dark/Light mode. White is light; Dark uses Material dark surfaces; Night uses near-black AMOLED surfaces.");
-    appearanceBody.addView(modeDesc);
 
     appearance.addView(appearanceBody);
-    root.addView(appearance, margins(0, 0, 0, 14));
+    root.addView(appearance, margins(0, 0, 0, 18));
 
-    MaterialCardView materialNotice = sectionCard();
-    LinearLayout materialBody = sectionBody();
+    // 3. Language card
+    root.addView(sectionLabel("LANGUAGE"), margins(6, 0, 6, 8));
+    MaterialCardView language = sectionCard();
+    language.addView(disclosureRow(
+            "App language",
+            LanguageManager.displayName(this, LanguageManager.get(this)),
+            v -> showLanguagePicker()));
+    root.addView(language, margins(0, 0, 0, 18));
 
-    materialBody.addView(text(
-            "Material Design attribution",
-            20,
-            onSurface,
-            Typeface.BOLD));
+    // 4. Legal, licenses & credits (consolidated clean card)
+    root.addView(sectionLabel("LEGAL & CREDITS"), margins(6, 0, 6, 8));
+    MaterialCardView legal = sectionCard();
+    LinearLayout legalBody = column();
 
-    materialBody.addView(
-            supporting(
-                    "Google Material Components and Material Icons are used under Apache License 2.0. Their license is bundled with the source and viewable in the app."),
-            margins(0, 6, 0, 0));
+    legalBody.addView(disclosureRow(
+            "Open-source licenses",
+            "GPL-3.0, MiCTS, Material Components, Shizuku API",
+            v -> showOpenSourceLicenses()));
+    legalBody.addView(rowDivider(false));
+    legalBody.addView(disclosureRow(
+            "Terms & Privacy",
+            "Local log handling, permissions & warranty notice",
+            v -> showTermsDialog(false)));
+    legalBody.addView(rowDivider(false));
+    legalBody.addView(disclosureRow(
+            "Project & credits",
+            "GPL-3.0-only · " + BuildConfig.APPLICATION_ID,
+            v -> new MaterialAlertDialogBuilder(this)
+                    .setTitle("Credits & License")
+                    .setMessage(
+                            "ColorGoogle (ColorOS 17 Fork)\n"
+                                    + "Version: " + BuildConfig.VERSION_NAME + "\n"
+                                    + "Package: " + BuildConfig.APPLICATION_ID + "\n\n"
+                                    + "Fork: Bruno-Alumn/ColorGoogle\n"
+                                    + "Upstream ColorGoogle: joeyandu\n"
+                                    + "Base: MindTrigger Assist v16.2.0 by @EvokerUniverse\n"
+                                    + "CTS reference: MiCTS by parallelcc\n\n"
+                                    + "Distributed under GNU General Public License v3.0 (GPL-3.0-only). "
+                                    + "Material Components & Icons used under Apache License 2.0.")
+                    .setNeutralButton("Open GitHub", (d, w) -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/Bruno-Alumn/ColorGoogle")));
+                        } catch (Throwable ignored) {}
+                    })
+                    .setPositiveButton("Close", null)
+                    .show()));
 
-    materialNotice.addView(materialBody);
-    root.addView(materialNotice, margins(0, 0, 0, 14));
-
-    MaterialCardView ossLicenses = sectionCard();
-    LinearLayout ossBody = sectionBody();
-    ossBody.addView(text("Open-source licenses", 20, onSurface, Typeface.BOLD));
-    ossBody.addView(
-            supporting(
-                    "View the project license and bundled notices for MiCTS, Material Components, Material Icons, Shizuku API, and AndroidHiddenApiBypass."),
-            margins(0, 6, 0, 10));
-    MaterialButton licensesButton = filledTonalButton("View licenses");
-    licensesButton.setOnClickListener(v -> showOpenSourceLicenses());
-    ossBody.addView(licensesButton);
-    ossLicenses.addView(ossBody);
-    root.addView(ossLicenses, margins(0, 0, 0, 14));
-
-    MaterialCardView termsCard = sectionCard();
-    LinearLayout termsCardBody = sectionBody();
-    termsCardBody.addView(text("Terms & Privacy", 20, onSurface, Typeface.BOLD));
-    TextView termsDesc = supporting(
-            "Review local log handling, privileged setup changes, Google-side data processing, redistribution notice, and warranty disclaimer.");
-    termsCardBody.addView(termsDesc, margins(0, 6, 0, 10));
-    MaterialButton termsButton = filledTonalButton("Review Terms & Privacy");
-    termsButton.setOnClickListener(v -> showTermsDialog(false));
-    termsCardBody.addView(termsButton);
-    termsCard.addView(termsCardBody);
-    root.addView(termsCard, margins(0, 0, 0, 14));
-
-    MaterialCardView credits = sectionCard();
-    LinearLayout creditsBody = sectionBody();
-
-    creditsBody.addView(text("Credits", 20, onSurface, Typeface.BOLD));
-
-    creditsBody.addView(infoPair(
-            "Developer",
-            "@EvokerUniverse"
-    ), margins(0, 10, 0, 0));
-
-    creditsBody.addView(infoPair(
-            "Maintainer",
-            "@EvokerUniverse"
-    ), margins(0, 8, 0, 0));
-
-    creditsBody.addView(infoPair(
-            "AI coding assistance",
-            "Chat GPT"
-    ), margins(0, 8, 0, 0));
-
-    creditsBody.addView(infoPair(
-            "Package",
-            BuildConfig.APPLICATION_ID
-    ), margins(0, 8, 0, 0));
-
-    credits.addView(creditsBody);
-    root.addView(credits, margins(0, 0, 0, 14));
-
-    MaterialCardView license = sectionCard();
-    LinearLayout licenseBody = sectionBody();
-
-    licenseBody.addView(text("License", 20, onSurface, Typeface.BOLD));
-
-    TextView licenseName = text(
-            "GNU General Public License v3.0",
-            15,
-            onSurface,
-            Typeface.BOLD);
-    licenseBody.addView(licenseName, margins(0, 10, 0, 3));
-
-    TextView licenseDesc = supporting(
-            "ColorGoogle is free and open-source software distributed under GPL-3.0-only. " +
-            "Distribution of modified or unmodified copies must comply with the GPL, including " +
-            "applicable notice and corresponding-source obligations.");
-    licenseBody.addView(licenseDesc);
-
-    TextView associationNotice = supporting(
-            "Content, branding, commentary, screenshots, links, or other material added by a redistributor is solely that redistributor's responsibility and does not represent the original MindTrigger Assist author. The original author assumes no responsibility for such added material, including controversial or unrelated content. This statement is informational only and does not limit rights granted by GPL-3.0-only.");
-    associationNotice.setTextColor(warning);
-    licenseBody.addView(associationNotice, margins(0, 10, 0, 0));
-
-    TextView copyright = supporting(
-            "MindTrigger Assist modifications © 2026 EvokerUniverse");
-    copyright.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-    licenseBody.addView(copyright, margins(0, 10, 0, 0));
-
-    TextView licenseFile = supporting(
-            "The complete GPL-3.0 license text is bundled with the source and is also viewable in the app.");
-    licenseBody.addView(licenseFile, margins(0, 8, 0, 0));
-
-    license.addView(licenseBody);
-    root.addView(license, margins(0, 0, 0, 14));
-
-    MaterialCardView upstream = sectionCard();
-    LinearLayout upstreamBody = sectionBody();
-
-    upstreamBody.addView(text("Upstream", 20, onSurface, Typeface.BOLD));
-
-    upstreamBody.addView(infoPair(
-            "CTS source",
-            "MiCTS"
-    ), margins(0, 10, 0, 0));
-
-    upstreamBody.addView(infoPair(
-            "Upstream",
-            "parallelcc"
-    ), margins(0, 8, 0, 0));
-
-    upstreamBody.addView(infoPair(
-            "Upstream license",
-            "GPL-3.0"
-    ), margins(0, 8, 0, 0));
-
-    TextView upstreamNote = supporting(
-            "The Circle to Search invocation path was implemented with reference to MiCTS. " +
-            "MindTrigger Assist adds its own ColorOS trigger detection, setup, process lifecycle, " +
-            "recovery flow and user interface.");
-    upstreamBody.addView(upstreamNote, margins(0, 10, 0, 0));
-
-    upstream.addView(upstreamBody);
-    root.addView(upstream, margins(0, 0, 0, 14));
-
-    MaterialCardView architecture = sectionCard();
-    LinearLayout archBody = sectionBody();
-
-    archBody.addView(text("Architecture", 20, onSurface, Typeface.BOLD));
-
-    TextView flow = supporting(
-            "Home/gesture long press → ColorOS SpeechAssist start failure → :watcher classifier → Circle to Search");
-    flow.setTypeface(Typeface.MONOSPACE);
-    archBody.addView(flow, margins(0, 8, 0, 10));
-
-    archBody.addView(supporting(
-            "Shizuku or a one-time PC shell is required only for privileged setup. " +
-            "Normal CTS activation runs independently afterward."));
-
-    architecture.addView(archBody);
-    root.addView(architecture, margins(0, 0, 0, 14));
-
-    MaterialCardView notes = sectionCard();
-    LinearLayout notesBody = sectionBody();
-
-    notesBody.addView(text("Platform notes", 20, onSurface, Typeface.BOLD));
-
-    TextView note = supporting(
-            "Recent-task lock and Auto launch are OEM-managed ColorOS settings. " +
-            "Their state is not exposed reliably to third-party applications and therefore " +
-            "requires explicit user confirmation during setup.");
-    notesBody.addView(note, margins(0, 8, 0, 0));
-
-    notes.addView(notesBody);
-    root.addView(notes);
+    legal.addView(legalBody);
+    root.addView(legal, margins(0, 0, 0, UI_CARD_GAP_DP));
 
     scroll.addView(root);
     return scroll;
@@ -2938,19 +3149,29 @@ private MaterialButton themeModeButton(String label, String mode) {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(0, dp(12), 0, dp(16));
+        bar.setPadding(dp(2), dp(8), dp(2), dp(14));
+
+        if ("ColorGoogle".equals(titleText)) {
+            ImageView logo = new ImageView(this);
+            logo.setImageResource(R.drawable.colorgoogle_icon);
+            logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            logoLp.setMarginEnd(dp(12));
+            bar.addView(logo, logoLp);
+        }
 
         LinearLayout titles = column();
-        TextView pageTitle = text(titleText, 27, onSurface, Typeface.BOLD);
-        pageTitle.setLineSpacing(0, 1.02f);
+        TextView pageTitle = text(titleText, 26, onSurface, Typeface.BOLD);
+        pageTitle.setLetterSpacing(-0.02f);
+        pageTitle.setLineSpacing(0, 1.0f);
         titles.addView(pageTitle);
 
         TextView subtitle = text(
                 subtitleText,
-                14,
-                primary,
-                Typeface.BOLD);
-        subtitle.setPadding(0, dp(3), 0, 0);
+                13,
+                onSurfaceVariant,
+                Typeface.NORMAL);
+        subtitle.setPadding(0, dp(2), 0, 0);
         titles.addView(subtitle);
 
         bar.addView(titles, new LinearLayout.LayoutParams(
@@ -2960,9 +3181,13 @@ private MaterialButton themeModeButton(String label, String mode) {
             String curMode = ThemeManager.getMode(this);
             String label = ThemeManager.MODE_LIGHT.equals(curMode) ? "☀ Light"
                     : ThemeManager.MODE_DARK.equals(curMode) ? "☾ Dark"
-                    : ThemeManager.MODE_NIGHT.equals(curMode) ? "★ Night"
+                    : ThemeManager.MODE_NIGHT.equals(curMode) ? "★ AMOLED"
                     : "◐ Auto";
-            TextView themePill = pill(label, primaryContainer, onPrimaryContainer);
+            TextView themePill = text(label, 12.5f, onSurface, Typeface.BOLD);
+            themePill.setPadding(dp(12), dp(7), dp(12), dp(7));
+            android.graphics.drawable.GradientDrawable pillBg = roundRect(surfaceContainer, 18);
+            pillBg.setStroke(Math.max(1, dp(0.75f)), subtleOutline());
+            themePill.setBackground(pillBg);
             themePill.setClickable(true);
             themePill.setFocusable(true);
             themePill.setOnClickListener(v -> {
@@ -3283,38 +3508,78 @@ private void addStep3(LinearLayout root) {
 }
 
     private void addRunCard(LinearLayout root) {
-        MaterialCardView shell = elevatedCard(
-                surfaceContainerHigh,
-                UI_CARD_RADIUS_DP,
-                0f);
-        shell.setStrokeColor(subtleOutline());
-        shell.setStrokeWidth(dp(1));
+        MaterialCardView shell = sectionCard();
         LinearLayout body = column();
-        body.setPadding(dp(20), dp(20), dp(20), dp(20));
+        body.setPadding(dp(20), dp(18), dp(20), dp(18));
 
+        // Top live status header with circular emblem
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        LinearLayout copy = column();
-        copy.addView(text("Watcher", 20, onSurface, Typeface.BOLD));
+        FrameLayout emblem = new FrameLayout(this);
+        emblem.setBackground(roundRect(softTint(success, 26, 40), 22));
+        heroStatusEmblem = emblem;
+        heroStatusGlyph = text("✓", 18, success, Typeface.BOLD);
+        heroStatusGlyph.setGravity(Gravity.CENTER);
+        emblem.addView(heroStatusGlyph, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams emblemLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        emblemLp.setMarginEnd(dp(14));
+        header.addView(emblem, emblemLp);
 
-        TextView desc = supporting(
-                "Starts the foreground-service watcher after all required checks pass.");
-        desc.setPadding(0, dp(3), 0, 0);
-        copy.addView(desc);
+        LinearLayout copy = column();
+        heroTitle = text("Checking status…", 19, onSurface, Typeface.BOLD);
+        heroTitle.setLetterSpacing(-0.01f);
+        copy.addView(heroTitle);
+
+        heroSubtitle = supporting("Verifying helper and gesture bridge…");
+        heroSubtitle.setPadding(0, dp(2), 0, 0);
+        copy.addView(heroSubtitle);
 
         header.addView(copy, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(header, matchWrap());
 
-        header.addView(pill("FGS", primaryContainer, onPrimaryContainer));
-        body.addView(header);
+        // Live glanceable status chips (Home only)
+        if (!buildingSetupWizard) {
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setGravity(Gravity.CENTER_VERTICAL);
 
-        notificationStatus = supporting("");
-        body.addView(notificationStatus, margins(0, 14, 0, 0));
-        notificationButton = outlinedButton("Allow notifications");
+            heroChipHelper = statusChip("Helper", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+            heroChipWallet = statusChip("Double-press", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+            heroChipBoot = statusChip("Auto-boot", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+
+            LinearLayout.LayoutParams cl1 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cl1.setMarginEnd(dp(6));
+            LinearLayout.LayoutParams cl2 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cl2.setMarginEnd(dp(6));
+            chips.addView(heroChipHelper, cl1);
+            chips.addView(heroChipWallet, cl2);
+            chips.addView(heroChipBoot);
+            body.addView(chips, margins(0, 14, 0, 0));
+        }
+
+        // Conditional notification warning banner (hidden when notifications are already allowed)
+        notificationBanner = column();
+        notificationBanner.setPadding(dp(14), dp(12), dp(14), dp(12));
+        notificationBanner.setBackground(roundRect(softTint(warning, 22, 36), 14));
+        notificationStatus = text("", 13, warning, Typeface.NORMAL);
+        notificationStatus.setLineSpacing(dp(1), 1.15f);
+        notificationBanner.addView(notificationStatus);
+        notificationButton = compactButton("Allow notifications");
         notificationButton.setOnClickListener(v -> requestNotificationAccess());
-        body.addView(notificationButton, margins(0, 8, 0, 0));
+        notificationBanner.addView(notificationButton, margins(0, 8, 0, 0));
+        notificationBanner.setVisibility(View.GONE);
+        body.addView(notificationBanner, margins(0, 12, 0, 0));
+
+        // Clean action bar
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
 
         runButton = filledButton("Run ColorGoogle");
         runButton.setOnClickListener(v -> {
@@ -3326,16 +3591,22 @@ private void addStep3(LinearLayout root) {
                 runWatcherWithGate();
             }
         });
-        body.addView(runButton, margins(0, 14, 0, 0));
-        MaterialButton stopAll = outlinedButton("Stop all ColorGoogle features");
-        stopAll.setOnClickListener(v -> {
+        actions.addView(runButton, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        stopAllButton = outlinedButton("Pause service");
+        stopAllButton.setOnClickListener(v -> {
             RunIntent.set(this, false);
             unbindWatcher();
             watcherSessionState = WatcherIpc.STATE_STOPPED;
             refreshAll();
-            Toast.makeText(this, "All features stopped. Starting the agent again requires ADB or available wireless recovery.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "ColorGoogle paused. Tap Start or use recovery to resume.", Toast.LENGTH_LONG).show();
         });
-        body.addView(stopAll, margins(0, 8, 0, 0));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        actions.addView(stopAllButton, stopLp);
+
+        body.addView(actions, margins(0, 14, 0, 0));
 
         attachSetupSection(root, shell, body, 18);
     }
@@ -3410,10 +3681,13 @@ private void addStep3(LinearLayout root) {
                 WatcherNotificationHelper.CHANNEL);
         boolean allowed = manager.areNotificationsEnabled()
                 && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+        if (notificationBanner != null) {
+            notificationBanner.setVisibility(allowed ? View.GONE : View.VISIBLE);
+        }
         notificationStatus.setText(allowed
-                ? "Notifications allowed · watcher status is shown separately."
-                : "Notifications restricted · this does not mean the watcher has stopped.");
-        notificationButton.setText(allowed || pref(PREF_NOTIFICATION_ASKED)
+                ? "Notifications allowed."
+                : "Notifications are off — enable them to receive local ADB pairing prompts and service status.");
+        notificationButton.setText(pref(PREF_NOTIFICATION_ASKED)
                 ? "Notification settings" : "Allow notifications");
     }
 
@@ -3539,25 +3813,71 @@ private void addStep3(LinearLayout root) {
         if (heroTitle != null) {
             heroTitle.setText(tr(
                     running && logSessionActive
-                            ? "Watcher active"
+                            ? "Active & protected"
+                            : running && logSessionConnecting
+                            ? "Connecting helper…"
                             : running
-                            ? (watcherUsesShellLogs ? "ADB log agent not ready" : "Android log-access confirmation required")
+                            ? (watcherUsesShellLogs ? "Helper needs attention" : "Log access required")
                             : ready
-                            ? "Ready"
-                            : "Setup required"));
+                            ? "Paused"
+                            : "Setup needed"));
         }
 
         if (heroSubtitle != null) {
             heroSubtitle.setText(tr(
                     running && logSessionActive
-                            ? "Long-press the configured Home/gesture entry point to invoke Circle to Search."
+                            ? "Gemini, lock-screen Wallet & Circle to Search are live."
                             : running && logSessionConnecting
-                            ? (watcherUsesShellLogs ? "Verifying system-log access through the ADB agent." : "Waiting for Android's device-log access confirmation.")
+                            ? "Verifying system-log access through the helper…"
                             : running
-                            ? (watcherUsesShellLogs ? "Check wireless recovery in Beta, or copy the activation command and run it on your computer." : "Open ColorGoogle in the foreground to restore device log access.")
+                            ? (watcherUsesShellLogs ? "Auto-recovery will restart the helper, or tap Reconnect." : "Tap Reconnect to restore device-log access.")
                             : ready
-                            ? "All required setup is complete. Run will request a privileged logcat access session."
-                            : "Complete the remaining required items below."));
+                            ? "All permissions ready. Tap Start to resume controls."
+                            : "Finish the remaining checks in System health below."));
+        }
+
+        if (heroStatusEmblem != null && heroStatusGlyph != null) {
+            int accent;
+            String glyph;
+            if (running && logSessionActive) {
+                accent = success;
+                glyph = "✓";
+            } else if (running) {
+                accent = warning;
+                glyph = "!";
+            } else if (ready) {
+                accent = onSurfaceVariant;
+                glyph = "⏸";
+            } else {
+                accent = warning;
+                glyph = "•";
+            }
+            heroStatusEmblem.setBackground(roundRect(softTint(accent, 26, 42), 22));
+            heroStatusGlyph.setText(glyph);
+            heroStatusGlyph.setTextColor(accent);
+        }
+
+        if (heroChipHelper != null) {
+            if (running && logSessionActive) {
+                updateStatusChip(heroChipHelper, "● Helper live", success, softTint(success, 24, 38));
+            } else if (running && logSessionConnecting) {
+                updateStatusChip(heroChipHelper, "● Connecting", warning, softTint(warning, 24, 38));
+            } else if (running) {
+                updateStatusChip(heroChipHelper, "● Reconnecting", warning, softTint(warning, 24, 38));
+            } else {
+                updateStatusChip(heroChipHelper, "○ Paused", onSurfaceVariant, softTint(onSurfaceVariant, 22, 34));
+            }
+        }
+
+        if (checklistSummaryText != null && checklistBadge != null) {
+            if (ready) {
+                checklistSummaryText.setText(tr("All ColorOS & Google prerequisites are passing."));
+                updateStatusChip(checklistBadge, "All good", success, softTint(success, 24, 38));
+            } else {
+                String missing = firstMissingRequiredStep();
+                checklistSummaryText.setText(missing != null ? missing : tr("Action needed in checklist."));
+                updateStatusChip(checklistBadge, "Review", warning, softTint(warning, 24, 38));
+            }
         }
 
         if (watcherUsesShellLogs) {
@@ -3681,19 +4001,30 @@ private void addStep3(LinearLayout root) {
             if (logSessionActive) {
                 runButton.setEnabled(false);
                 runButton.setText(tr("Running"));
+                runButton.setVisibility(setupWizardActive ? View.VISIBLE : View.GONE);
+                if (stopAllButton != null) {
+                    stopAllButton.setVisibility(setupWizardActive ? View.GONE : View.VISIBLE);
+                    stopAllButton.setText(tr("Pause service"));
+                }
             } else if (logSessionConnecting) {
                 runButton.setEnabled(false);
-                runButton.setText(tr("Waiting for Android log access"));
+                runButton.setText(tr("Connecting…"));
+                runButton.setVisibility(View.VISIBLE);
+                if (stopAllButton != null) stopAllButton.setVisibility(View.GONE);
             } else {
                 runButton.setEnabled(ready && readLogs);
-                runButton.setText(tr("Reconnect device-log access"));
+                runButton.setText(tr("Reconnect helper"));
+                runButton.setVisibility(View.VISIBLE);
+                if (stopAllButton != null) stopAllButton.setVisibility(View.GONE);
             }
         } else {
             runButton.setEnabled(ready);
             runButton.setText(tr(
                     ready
-                            ? "Run ColorGoogle"
+                            ? "Start ColorGoogle"
                             : "Complete setup first"));
+            runButton.setVisibility(View.VISIBLE);
+            if (stopAllButton != null) stopAllButton.setVisibility(View.GONE);
         }
 
         updateSetupWizardChrome();
@@ -4248,7 +4579,7 @@ private void addStep3(LinearLayout root) {
                 UI_CARD_RADIUS_DP,
                 0f);
         card.setStrokeColor(subtleOutline());
-        card.setStrokeWidth(dp(1));
+        card.setStrokeWidth(Math.max(1, dp(0.75f)));
         return card;
     }
 
@@ -4258,7 +4589,7 @@ private void addStep3(LinearLayout root) {
                 UI_NESTED_CARD_RADIUS_DP,
                 0f);
         card.setStrokeColor(subtleOutline());
-        card.setStrokeWidth(dp(1));
+        card.setStrokeWidth(Math.max(1, dp(0.5f)));
         return card;
     }
 
@@ -4285,6 +4616,149 @@ private void addStep3(LinearLayout root) {
         return body;
     }
 
+    private TextView sectionLabel(String value) {
+        TextView t = text(value, 11.5f, onSurfaceVariant, Typeface.BOLD);
+        t.setLetterSpacing(0.09f);
+        return t;
+    }
+
+    private TextView rowTitle(String value) {
+        TextView t = text(value, 15f, onSurface, Typeface.NORMAL);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return t;
+    }
+
+    private FrameLayout iconBadge(int drawableRes, int tintColor) {
+        FrameLayout box = new FrameLayout(this);
+        box.setBackground(roundRect(softTint(tintColor, 24, 38), 12));
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(drawableRes);
+        iv.setColorFilter(tintColor);
+        int pad = dp(8);
+        iv.setPadding(pad, pad, pad, pad);
+        box.addView(iv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return box;
+    }
+
+    private LinearLayout.LayoutParams iconBadgeParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        lp.setMarginEnd(dp(12));
+        return lp;
+    }
+
+    private TextView statusChip(String value, int fg, int bg) {
+        TextView t = text(value, 11.5f, fg, Typeface.BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+        t.setBackground(roundRect(bg, 12));
+        return t;
+    }
+
+    private void updateStatusChip(TextView chip, String value, int fg, int bg) {
+        if (chip == null) return;
+        chip.setText(tr(value));
+        chip.setTextColor(fg);
+        chip.setBackground(roundRect(bg, 12));
+    }
+
+    private LinearLayout settingSwitchRow(
+            int iconRes,
+            String title,
+            String subtitle,
+            MaterialSwitch toggle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(18), dp(14), dp(16), dp(14));
+        applySelectableRipple(row);
+
+        if (iconRes != 0) {
+            row.addView(iconBadge(iconRes, primary), iconBadgeParams());
+        }
+
+        LinearLayout copy = column();
+        copy.addView(rowTitle(title));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            copy.addView(supporting(subtitle), margins(0, 2, 0, 0));
+        }
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        copyLp.setMarginEnd(dp(12));
+        row.addView(copy, copyLp);
+
+        toggle.setText("");
+        toggle.setMinWidth(0);
+        row.addView(toggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        row.setOnClickListener(v -> {
+            if (toggle.isEnabled()) {
+                toggle.performClick();
+            }
+        });
+        return row;
+    }
+
+    private LinearLayout disclosureRow(
+            String title,
+            String subtitle,
+            View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(18), dp(15), dp(14), dp(15));
+        applySelectableRipple(row);
+
+        LinearLayout copy = column();
+        copy.addView(rowTitle(title));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            copy.addView(supporting(subtitle), margins(0, 2, 0, 0));
+        }
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        copyLp.setMarginEnd(dp(10));
+        row.addView(copy, copyLp);
+
+        row.addView(chevronView(), new LinearLayout.LayoutParams(dp(20), dp(20)));
+        row.setOnClickListener(listener);
+        return row;
+    }
+
+    private ImageView chevronView() {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(R.drawable.ic_chevron_right);
+        iv.setColorFilter(onSurfaceVariant);
+        iv.setAlpha(0.7f);
+        return iv;
+    }
+
+    private View rowDivider(boolean indented) {
+        View v = new View(this);
+        v.setBackgroundColor(subtleOutline());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.6f)));
+        lp.setMarginStart(dp(indented ? 68 : 18));
+        lp.setMarginEnd(dp(18));
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private int softTint(int color, int lightAlpha, int darkAlpha) {
+        int alpha = ThemeManager.isDark(this) ? darkAlpha : lightAlpha;
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private void applySelectableRipple(View view) {
+        android.util.TypedValue outValue = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+            view.setBackgroundResource(outValue.resourceId);
+        }
+        view.setClickable(true);
+        view.setFocusable(true);
+    }
+
     private TextView sectionEyebrow(String value) {
         TextView t = text(value, 11, onSurfaceVariant, Typeface.BOLD);
         t.setLetterSpacing(0.12f);
@@ -4300,8 +4774,8 @@ private void addStep3(LinearLayout root) {
     }
 
     private TextView supporting(String value) {
-        TextView v = text(value, 15, onSurfaceVariant, Typeface.NORMAL);
-        v.setLineSpacing(dp(1), 1.12f);
+        TextView v = text(value, 13.5f, onSurfaceVariant, Typeface.NORMAL);
+        v.setLineSpacing(dp(1.5f), 1.18f);
         return v;
     }
 
@@ -4378,7 +4852,7 @@ private void addStep3(LinearLayout root) {
 
     private int subtleOutline() {
         return Color.argb(
-                ThemeManager.isDark(this) ? 54 : 76,
+                ThemeManager.isDark(this) ? 48 : 38,
                 Color.red(outline),
                 Color.green(outline),
                 Color.blue(outline));
@@ -4943,7 +5417,7 @@ private void syncWatcherPrefs() {
     private void configureWindow() {
         Window w = getWindow();
         w.setStatusBarColor(surface);
-        w.setNavigationBarColor(surface);
+        w.setNavigationBarColor(setupWizardActive ? surface : surfaceContainer);
 
         View decor = w.getDecorView();
         int flags = decor.getSystemUiVisibility();

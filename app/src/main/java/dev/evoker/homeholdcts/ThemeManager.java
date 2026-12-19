@@ -314,35 +314,35 @@ final class ThemeManager {
         int error;
 
         if (night) {
-            surface = c("#050609");
-            surfaceContainer = c("#0B0D12");
-            surfaceContainerHigh = c("#12151B");
-            onSurface = c("#F1F3F4");
-            onSurfaceVariant = c("#BDC1C6");
-            outline = c("#636A73");
-            success = c("#7ADFA7");
-            warning = c("#FFC46B");
-            error = c("#FFB4AB");
+            surface = c("#000000");
+            surfaceContainer = c("#0E1015");
+            surfaceContainerHigh = c("#181B23");
+            onSurface = c("#F2F4F8");
+            onSurfaceVariant = c("#9EA4B3");
+            outline = c("#323744");
+            success = c("#6CE5B0");
+            warning = c("#FFC673");
+            error = c("#FF8A80");
         } else if (dark) {
-            surface = c("#111318");
-            surfaceContainer = c("#1B1D22");
-            surfaceContainerHigh = c("#24262C");
-            onSurface = c("#E3E2E9");
-            onSurfaceVariant = c("#C7C5D0");
-            outline = c("#91909A");
-            success = c("#6EDBAA");
-            warning = c("#FFB95F");
-            error = c("#FFB4AB");
+            surface = c("#0F1116");
+            surfaceContainer = c("#181B22");
+            surfaceContainerHigh = c("#222630");
+            onSurface = c("#ECEEF4");
+            onSurfaceVariant = c("#A0A6B6");
+            outline = c("#3E4454");
+            success = c("#5EE0A8");
+            warning = c("#FFBF69");
+            error = c("#FF8A80");
         } else {
-            surface = c("#FFFFFF");
-            surfaceContainer = c("#F8F9FA");
-            surfaceContainerHigh = c("#F1F3F4");
-            onSurface = c("#1F1F1F");
-            onSurfaceVariant = c("#444746");
-            outline = c("#747775");
-            success = c("#167D55");
-            warning = c("#8A5100");
-            error = c("#BA1A1A");
+            surface = c("#F4F6FA");
+            surfaceContainer = c("#FFFFFF");
+            surfaceContainerHigh = c("#ECEFF5");
+            onSurface = c("#16181D");
+            onSurfaceVariant = c("#5B606E");
+            outline = c("#C5CAD6");
+            success = c("#0E7A50");
+            warning = c("#9A5B00");
+            error = c("#C62828");
         }
 
         return new Palette(

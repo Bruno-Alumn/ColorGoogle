@@ -98,17 +98,17 @@ final class ThemeManager {
     }
 
     static String getMode(Context context) {
-        String saved = prefs(context).getString(PREF_MODE, MODE_LIGHT);
-        // Migrate the old "Default follows system" value to the new white-first default.
+        String saved = prefs(context).getString(PREF_MODE, MODE_SYSTEM);
         if ("default".equals(saved)) {
-            return MODE_LIGHT;
+            return MODE_SYSTEM;
         }
-        if (MODE_SYSTEM.equals(saved)
+        if (MODE_LIGHT.equals(saved)
+                || MODE_SYSTEM.equals(saved)
                 || MODE_DARK.equals(saved)
                 || MODE_NIGHT.equals(saved)) {
             return saved;
         }
-        return MODE_LIGHT;
+        return MODE_SYSTEM;
     }
 
     static void setMode(Context context, String mode) {

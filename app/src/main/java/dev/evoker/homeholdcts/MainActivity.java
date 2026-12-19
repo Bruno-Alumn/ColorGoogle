@@ -2035,7 +2035,7 @@ private View buildAboutPage() {
     appearanceBody.addView(modeRow2, margins(0, 8, 0, 8));
 
     TextView modeDesc = supporting(
-            "White is the default. System follows the device. Dark uses Material dark surfaces; Night uses deeper near-black surfaces.");
+            "System is the default and follows your phone's Dark/Light mode. White is light; Dark uses Material dark surfaces; Night uses near-black AMOLED surfaces.");
     appearanceBody.addView(modeDesc);
 
     appearance.addView(appearanceBody);
@@ -2957,7 +2957,24 @@ private MaterialButton themeModeButton(String label, String mode) {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if ("ColorGoogle".equals(titleText)) {
-            bar.addView(pill("ColorGoogle", primaryContainer, onPrimaryContainer));
+            String curMode = ThemeManager.getMode(this);
+            String label = ThemeManager.MODE_LIGHT.equals(curMode) ? "☀ Light"
+                    : ThemeManager.MODE_DARK.equals(curMode) ? "☾ Dark"
+                    : ThemeManager.MODE_NIGHT.equals(curMode) ? "★ Night"
+                    : "◐ Auto";
+            TextView themePill = pill(label, primaryContainer, onPrimaryContainer);
+            themePill.setClickable(true);
+            themePill.setFocusable(true);
+            themePill.setOnClickListener(v -> {
+                String m = ThemeManager.getMode(this);
+                String next = ThemeManager.MODE_SYSTEM.equals(m) ? ThemeManager.MODE_DARK
+                        : ThemeManager.MODE_DARK.equals(m) ? ThemeManager.MODE_LIGHT
+                        : ThemeManager.MODE_LIGHT.equals(m) ? ThemeManager.MODE_NIGHT
+                        : ThemeManager.MODE_SYSTEM;
+                ThemeManager.setMode(this, next);
+                recreatePreservingTab();
+            });
+            bar.addView(themePill);
         }
 
         root.addView(bar, matchWrap());

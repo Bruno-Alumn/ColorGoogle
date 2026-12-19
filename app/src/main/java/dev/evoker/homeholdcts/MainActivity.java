@@ -1337,6 +1337,22 @@ protected void onStop() {
                 "Turns off recommendation & lock-screen magazine flags automatically",
                 silenceAds));
 
+        dechinaBody.addView(rowDivider(false));
+
+        MaterialSwitch hideDebugNags = new MaterialSwitch(this);
+        hideDebugNags.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(DebugNagFilter.PREF_HIDE_DEBUG_NAGS, true));
+        hideDebugNags.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(DebugNagFilter.PREF_HIDE_DEBUG_NAGS, checked).apply();
+            if (checked) BootNotificationListener.sweepNow();
+        });
+        dechinaBody.addView(settingSwitchRow(
+                0,
+                "Hide debug & developer nags",
+                "Auto-dismisses USB debugging, Developer options & auto-launch warnings",
+                hideDebugNags));
+
         dechinaStatus = text("Checking ColorOS CN redirects…", 12, onSurfaceVariant, Typeface.NORMAL);
         dechinaStatus.setLineSpacing(dp(1), 1.15f);
         dechinaBody.addView(dechinaStatus, margins(18, 2, 18, 14));

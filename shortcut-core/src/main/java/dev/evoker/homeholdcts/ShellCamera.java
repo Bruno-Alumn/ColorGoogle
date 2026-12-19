@@ -26,7 +26,7 @@ final class ShellCamera {
             if (item.getClass().getField("userId").getInt(item) == 0 && base != null
                     && base.getComponent() != null
                     && DoublePowerRoute.OEM_ACTION.equals(base.getAction())
-                    && DoublePowerRoute.OEM_PACKAGE.equals(base.getComponent().getPackageName())
+                    && DoublePowerRoute.isOemPackage(base.getComponent().getPackageName())
                     && DoublePowerRoute.OEM_COMPONENT.equals(base.getComponent().getClassName())) {
                 if (!(boolean) api.getMethod("removeTask", int.class).invoke(taskManager, task.taskId))
                     throw new IllegalStateException("Cannot close previous wallet shortcut task");

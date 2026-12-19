@@ -7,11 +7,12 @@ public class DoublePowerRouteTest {
         return DoublePowerRoute.matches(uid, pkg, cp, c, action);
     }
     @Test public void exactSystemShortcutOnly() {
-        String p = DoublePowerRoute.OEM_PACKAGE, c = DoublePowerRoute.OEM_COMPONENT, a = DoublePowerRoute.OEM_ACTION;
+        String p = DoublePowerRoute.OEM_PACKAGE, p2 = DoublePowerRoute.OEM_PACKAGE_ALT, c = DoublePowerRoute.OEM_COMPONENT, a = DoublePowerRoute.OEM_ACTION;
         assertTrue(match(1000,p,p,c,a));
+        assertTrue(match(1000,p2,p2,c,a));
         assertFalse(match(101000,p,p,c,a));
         assertFalse(match(2000,p,p,c,a));
-        assertFalse(match(1000,"com.finshell.wallet",p,c,a));
+        assertFalse(match(1000,p2,p,c,a));
         assertFalse(match(1000,p,"other",c,a));
         assertFalse(match(1000,p,p,"OtherActivity",a));
         assertFalse(match(1000,p,p,c,"android.intent.action.MAIN"));

@@ -2,6 +2,14 @@
 
 # ColorGoogle
 
+> **ColorOS 17 CN / Hands-Free Reboot Fork (`17.0.1-cn-auto`)** — Tested on **OPPO Find N5 CN (`PKH110`, ColorOS 17.0.1)** without root:
+> - **Auto-toggled Wireless ADB Recovery (`WRITE_SECURE_SETTINGS`):** Wireless debugging stays **OFF** day-to-day. As long as **USB debugging** stays on (keeping `adbd` alive), ColorGoogle temporarily flips Wireless debugging on for ~5 seconds after a reboot/agent exit, restarts the helper, and flips Wireless debugging right back off.
+> - **Instant Boot Trigger (`BootNotificationListener`):** Uses a lightweight `NotificationListenerService` bound immediately on unlock so ColorOS does not defer boot recovery for minutes under `DEFER_BY_OPLUS`.
+> - **`voice_interaction_service` Guardian:** Automatically restores `Settings.Secure.voice_interaction_service` whenever ColorOS CN clears it on reboot, fixing *"assistant voice session failed"* permanently.
+> - **Dual OEM Wallet Interception (`com.heytap.tas` + `com.finshell.wallet`):** Fixes double-press power → Google Wallet / Camera on ColorOS CN builds like the Find N5.
+> - **One-Tap ColorOS 17 Self-Provision (No PC):** After pairing local wireless ADB once, tap **Beta → Wireless ADB recovery → Auto-provision ColorOS 17 (No PC)** while **Disable system optimization** (the ColorOS 17 name for *Disable permission monitoring*) is temporarily enabled. Or run `./tools/setup-coloros17.sh` over USB. Turn **Disable system optimization** back **OFF** afterward — granted permissions persist across reboots.
+> - **Optional Boot Companions:** Opt-in once-per-boot **Auto-connect Tailscale** toggle in Beta (guarded by `BOOT_COUNT`).
+
 **English** | [简体中文](README.zh-CN.md)
 
 ## Choose your app

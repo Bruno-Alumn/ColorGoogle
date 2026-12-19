@@ -26,9 +26,10 @@ if [ "$PERM_MONITOR" = "true" ]; then
   echo "(switch language to English if hidden), re-run this script, then turn it back OFF afterwards."
 fi
 
-echo "== Granting READ_LOGS and WRITE_SECURE_SETTINGS..."
+echo "== Granting READ_LOGS, WRITE_SECURE_SETTINGS, and overlay permission..."
 "$ADB" shell pm grant "$PKG" android.permission.READ_LOGS
 "$ADB" shell pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
+"$ADB" shell cmd appops set "$PKG" SYSTEM_ALERT_WINDOW allow || true
 
 echo "== Enabling instant boot notification listener..."
 "$ADB" shell cmd notification allow_listener "$PKG/$PKG.BootNotificationListener"

@@ -615,14 +615,12 @@ protected void onStop() {
 
         setupPage = setupWizardActive ? buildSetupPage() : buildMainSetupPage();
         advancedPage = buildAdvancedPage();
-        betaPage = buildBetaPage();
-        supportPage = buildSupportPage();
         aboutPage = buildAboutPage();
+        betaPage = null;
+        supportPage = null;
 
         contentHost.addView(setupPage, matchFrame());
         contentHost.addView(advancedPage, matchFrame());
-        contentHost.addView(betaPage, matchFrame());
-        contentHost.addView(supportPage, matchFrame());
         contentHost.addView(aboutPage, matchFrame());
 
         root.addView(contentHost, new LinearLayout.LayoutParams(
@@ -642,14 +640,10 @@ protected void onStop() {
         bottomNav.setTranslationZ(0f);
 
         Menu menu = bottomNav.getMenu();
-        menu.add(Menu.NONE, TAB_SETUP, Menu.NONE, tr("Setup"))
+        menu.add(Menu.NONE, TAB_SETUP, Menu.NONE, tr("Home"))
                 .setIcon(R.drawable.ic_setup);
-        menu.add(Menu.NONE, TAB_ADVANCED, Menu.NONE, tr("Advanced"))
+        menu.add(Menu.NONE, TAB_ADVANCED, Menu.NONE, tr("Tuning"))
                 .setIcon(R.drawable.ic_advanced);
-        menu.add(Menu.NONE, TAB_BETA, Menu.NONE, tr("Beta"))
-                .setIcon(R.drawable.ic_extension);
-        menu.add(Menu.NONE, TAB_SUPPORT, Menu.NONE, tr("Support me"))
-                .setIcon(R.drawable.ic_support);
         menu.add(Menu.NONE, TAB_ABOUT, Menu.NONE, tr("About"))
                 .setIcon(R.drawable.ic_about);
 
@@ -750,6 +744,22 @@ protected void onStop() {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        MaterialButton skipToNoPc = textButton("No-PC setup");
+        skipToNoPc.setOnClickListener(v -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(PREF_SETUP_UI_FINISHED, true)
+                    .putInt(PREF_SETUP_UI_PAGE, SETUP_PAGE_RUN)
+                    .commit();
+            setupWizardActive = false;
+            currentTab = TAB_SETUP;
+            recreatePreservingTab();
+        });
+        footer.addView(skipToNoPc,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
         footer.addView(new View(this),
                 new LinearLayout.LayoutParams(0, 1, 1f));
 
@@ -827,27 +837,105 @@ protected void onStop() {
         ScrollView scroll = pageScroll();
         LinearLayout root = pageRoot();
 
-        addTopBar(root, "Setup", "Setup & health");
+        addTopBar(root, "ColorGoogle", "V" + BuildConfig.VERSION_NAME);
 
-        TextView intro = supporting(
-                "Manage setup and fix warnings here. The first-run guide will not return.");
-        root.addView(intro, margins(0, 0, 0, 14));
-
-        // Reuse the exact same sections/backends as onboarding. Because
-        // buildingSetupWizard is false, each section renders in its normal
-        // compact card form suitable for a scrollable app tab.
-        addStep1(root);
-        addGestureRequirement(root);
-        addStep2(root);
-        addStep3(root);
+        // 1. Primary controls right at the top: Service Run/Stop, Shortcuts, Recovery & Boot.
         addRunCard(root);
-        root.addView(buildColorOsPermissionMonitoringWarning(),
-                margins(0, 0, 0, UI_CARD_GAP_DP));
+        root.addView(buildShortcutsCard(), margins(0, 0, 0, 14));
+        root.addView(buildWirelessRecoveryCard(), margins(0, 0, 0, 14));
+
+        // 2. Collapsible detailed setup & health checklist (keeps Home clean once configured).
+        MaterialCardView checklistCard = sectionCard();
+        LinearLayout checklistBody = sectionBody();
+        LinearLayout checklistDetails = column();
+        checklistDetails.setVisibility(View.GONE);
+
+        addStep1(checklistDetails);
+        addGestureRequirement(checklistDetails);
+        addStep2(checklistDetails);
+        addStep3(checklistDetails);
+        checklistDetails.addView(buildColorOsPermissionMonitoringWarning(),
+                margins(0, 0, 0, 4));
+
+        MaterialButton toggleChecklist = outlinedButton("Show setup & health checklist");
+        toggleChecklist.setOnClickListener(v -> {
+            boolean show = checklistDetails.getVisibility() != View.VISIBLE;
+            checklistDetails.setVisibility(show ? View.VISIBLE : View.GONE);
+            toggleChecklist.setText(tr(show ? "Hide setup & health checklist" : "Show setup & health checklist"));
+        });
+        checklistBody.addView(text("Setup & health", 18, onSurface, Typeface.BOLD));
+        checklistBody.addView(supporting("Permissions, ColorOS gesture entry point, and background checks."),
+                margins(0, 4, 0, 10));
+        checklistBody.addView(toggleChecklist);
+        checklistBody.addView(checklistDetails, margins(0, 12, 0, 0));
+        checklistCard.addView(checklistBody);
+        root.addView(checklistCard, margins(0, 0, 0, UI_CARD_GAP_DP));
 
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         return scroll;
+    }
+
+    private View buildShortcutsCard() {
+        MaterialCardView card = sectionCard();
+        LinearLayout body = sectionBody();
+        body.addView(text("Shortcuts", 20, onSurface, Typeface.BOLD));
+        body.addView(supporting("Hold bottom gesture bar for Circle to Search; customize the rest below."),
+                margins(0, 4, 0, 12));
+
+        MaterialSwitch powerGemini = new MaterialSwitch(this);
+        powerGemini.setText(tr("Hold power → Gemini"));
+        powerGemini.setTextColor(onSurface);
+        powerGemini.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(PREF_POWER_GEMINI_EXPERIMENTAL, DEFAULT_POWER_GEMINI_EXPERIMENTAL));
+        powerGemini.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(PREF_POWER_GEMINI_EXPERIMENTAL, checked).apply();
+            syncWatcherPrefs();
+        });
+        body.addView(powerGemini);
+
+        doublePowerToggle = new MaterialSwitch(this);
+        doublePowerToggle.setText(tr("Double-press power"));
+        doublePowerToggle.setTextColor(onSurface);
+        doublePowerChoices = new RadioGroup(this);
+        doublePowerChoices.setOrientation(RadioGroup.HORIZONTAL);
+        for (String target : new String[]{DoublePowerRoute.WALLET, DoublePowerRoute.CAMERA}) {
+            MaterialRadioButton button = new MaterialRadioButton(this);
+            button.setId(DoublePowerRoute.WALLET.equals(target) ? walletChoiceId : cameraChoiceId);
+            button.setText(DoublePowerRoute.WALLET.equals(target) ? "Google Wallet" : "Camera");
+            button.setTextColor(onSurface);
+            button.setPadding(0, 0, dp(16), 0);
+            doublePowerChoices.addView(button);
+        }
+        doublePowerToggle.setChecked(getSharedPreferences(PREFS, 0).getBoolean(DoublePowerRoute.PREF_ENABLED, false));
+        doublePowerChoices.check(DoublePowerRoute.CAMERA.equals(getSharedPreferences(PREFS, 0)
+                .getString(DoublePowerRoute.PREF_TARGET, DoublePowerRoute.WALLET)) ? cameraChoiceId : walletChoiceId);
+        doublePowerChoices.setVisibility(doublePowerToggle.isChecked() ? View.VISIBLE : View.GONE);
+        doublePowerToggle.setOnCheckedChangeListener((b, checked) -> {
+            if (!doublePowerRendering) refreshDoublePower(checked, null);
+        });
+        doublePowerChoices.setOnCheckedChangeListener((group, id) -> {
+            if (!doublePowerRendering) refreshDoublePower(true, id == cameraChoiceId ? DoublePowerRoute.CAMERA : DoublePowerRoute.WALLET);
+        });
+        body.addView(doublePowerToggle, margins(0, 4, 0, 0));
+        body.addView(doublePowerChoices, margins(8, 0, 0, 2));
+        doublePowerStatus = supporting("Checking double-press shortcut…");
+        body.addView(doublePowerStatus, margins(0, 2, 0, 8));
+
+        desktopSearchToggle = new MaterialSwitch(this);
+        desktopSearchToggle.setText(tr("Swipe-down search → Google"));
+        desktopSearchToggle.setTextColor(onSurface);
+        desktopSearchToggle.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(DesktopSearchBridge.PREF, false));
+        desktopSearchToggle.setOnCheckedChangeListener((button, checked) -> {
+            if (!desktopSearchRendering) refreshDesktopSearch(checked);
+        });
+        body.addView(desktopSearchToggle, margins(0, 2, 0, 0));
+
+        card.addView(body);
+        return card;
     }
 
     private interface SetupPageBuilder {
@@ -1052,25 +1140,19 @@ protected void onStop() {
         ScrollView scroll = pageScroll();
         LinearLayout root = pageRoot();
 
-        addTopBar(root, "Advanced", "Runtime & diagnostics");
+        addTopBar(root, "Tuning", "Behavior & diagnostics");
 
         MaterialCardView runtime = sectionCard();
         LinearLayout runtimeBody = sectionBody();
 
-        TextView title = text("Runtime", 20, onSurface, Typeface.BOLD);
-        runtimeBody.addView(title);
-
-        TextView desc = supporting(
-                "Adjust activation delay, haptic feedback and the request acknowledgement sound used by " +
-                "Circle to Search and the Assistant session. Changes apply immediately.");
-        runtimeBody.addView(desc, margins(0, 4, 0, 12));
+        runtimeBody.addView(text("Haptics & timing", 20, onSurface, Typeface.BOLD));
 
         int current = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(PREF_CTS_DELAY_MS, DEFAULT_CTS_DELAY_MS);
         current = Math.max(0, Math.min(MAX_CTS_DELAY_MS, current));
 
         TextView delayTitle = miniTitle("Activation delay");
-        runtimeBody.addView(delayTitle);
+        runtimeBody.addView(delayTitle, margins(0, 10, 0, 0));
 
         TextView delayValue = supporting(current + " ms");
         runtimeBody.addView(delayValue, margins(0, 3, 0, 2));
@@ -1098,9 +1180,7 @@ protected void onStop() {
                 .getBoolean(PREF_VIBRATE_ON_CTS, DEFAULT_VIBRATE_ON_CTS));
         vibration.setOnCheckedChangeListener((button, checked) -> {
             getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(PREF_VIBRATE_ON_CTS, checked)
-                    .apply();
+                    .edit().putBoolean(PREF_VIBRATE_ON_CTS, checked).apply();
             syncWatcherPrefs();
         });
         runtimeBody.addView(vibration);
@@ -1112,121 +1192,82 @@ protected void onStop() {
                 .getBoolean(PREF_SOUND_ON_ACTIVATION, DEFAULT_SOUND_ON_ACTIVATION));
         activationSound.setOnCheckedChangeListener((button, checked) -> {
             getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(PREF_SOUND_ON_ACTIVATION, checked)
-                    .apply();
+                    .edit().putBoolean(PREF_SOUND_ON_ACTIVATION, checked).apply();
             syncWatcherPrefs();
         });
         runtimeBody.addView(activationSound, margins(0, 4, 0, 0));
 
+        MaterialSwitch swapActions = new MaterialSwitch(this);
+        swapActions.setText(tr("Swap Circle to Search ↔ Gemini"));
+        swapActions.setTextColor(onSurface);
+        swapActions.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(PREF_SWAP_CTS_ASSISTANT_EXPERIMENTAL, DEFAULT_SWAP_CTS_ASSISTANT_EXPERIMENTAL));
+        swapActions.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(PREF_SWAP_CTS_ASSISTANT_EXPERIMENTAL, checked).apply();
+            syncWatcherPrefs();
+        });
+        runtimeBody.addView(swapActions, margins(0, 4, 0, 0));
+
+        MaterialSwitch voiceWake = new MaterialSwitch(this);
+        voiceWake.setText(tr("Wakeup with voice"));
+        voiceWake.setTextColor(onSurface);
+        voiceWake.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(PREF_VOICE_WAKE_ASSISTANT_EXPERIMENTAL, DEFAULT_VOICE_WAKE_ASSISTANT_EXPERIMENTAL));
+        voiceWake.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(PREF_VOICE_WAKE_ASSISTANT_EXPERIMENTAL, checked).apply();
+            syncWatcherPrefs();
+        });
+        runtimeBody.addView(voiceWake, margins(0, 4, 0, 0));
+
+        MaterialSwitch quickRecoveryToggle = new MaterialSwitch(this);
+        quickRecoveryToggle.setText(tr("Show Quick Settings recovery tile"));
+        quickRecoveryToggle.setTextColor(onSurface);
+        quickRecoveryToggle.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(PREF_BETA_QUICK_SETTINGS_LOG_RECOVERY, DEFAULT_BETA_QUICK_SETTINGS_LOG_RECOVERY));
+        quickRecoveryToggle.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(PREF_BETA_QUICK_SETTINGS_LOG_RECOVERY, checked).apply();
+            setLogSessionRecoveryTileEnabled(checked);
+        });
+        runtimeBody.addView(quickRecoveryToggle, margins(0, 4, 0, 0));
+
         runtime.addView(runtimeBody);
         root.addView(runtime, margins(0, 0, 0, 14));
 
-        MaterialCardView triggers = sectionCard();
-        LinearLayout triggersBody = sectionBody();
+        MaterialCardView sounds = sectionCard();
+        LinearLayout soundsBody = sectionBody();
+        soundsBody.addView(text("Activation sounds", 20, onSurface, Typeface.BOLD));
+        soundsBody.addView(supporting("Optional custom local clips (max 3s)."), margins(0, 4, 0, 10));
+        soundsBody.addView(buildActivationSoundPicker(false));
+        soundsBody.addView(buildActivationSoundPicker(true), margins(0, 10, 0, 0));
+        sounds.addView(soundsBody);
+        root.addView(sounds, margins(0, 0, 0, 14));
 
-        triggersBody.addView(text(
-                "Trigger routing (experimental)",
-                20,
-                onSurface,
-                Typeface.BOLD));
+        MaterialCardView diag = sectionCard();
+        LinearLayout diagBody = sectionBody();
+        diagBody.addView(text("Diagnostics & tools", 20, onSurface, Typeface.BOLD));
 
-        TextView triggerDesc = supporting(
-                "The isolated watcher uses one activation pipeline and routes by trigger: " +
-                "Home/gesture → Circle to Search; Power → Assistant voice session. " +
-                "Experimental voice wake and action swapping live in the Beta tab.");
-        triggersBody.addView(triggerDesc, margins(0, 4, 0, 12));
+        desktopSearchStatus = supporting("Checking the ADB agent…");
+        diagBody.addView(desktopSearchStatus, margins(0, 8, 0, 6));
+        assistantDiagnosticsStatus = supporting("Reading assistant diagnostics…");
+        diagBody.addView(assistantDiagnosticsStatus, margins(0, 0, 0, 12));
 
-        MaterialSwitch powerGemini = new MaterialSwitch(this);
-        powerGemini.setText(tr("Power long press → Assistant voice session"));
-        powerGemini.setTextColor(onSurface);
-        powerGemini.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getBoolean(
-                        PREF_POWER_GEMINI_EXPERIMENTAL,
-                        DEFAULT_POWER_GEMINI_EXPERIMENTAL));
-        powerGemini.setOnCheckedChangeListener((button, checked) -> {
-            getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(PREF_POWER_GEMINI_EXPERIMENTAL, checked)
-                    .apply();
-            syncWatcherPrefs();
+        MaterialButton copyAgentCmd = outlinedButton("Copy ADB activation command");
+        copyAgentCmd.setOnClickListener(v -> {
+            copy("ColorGoogle desktop search", DesktopSearchActivation.command());
+            Toast.makeText(this, "Copied ADB activation command.", Toast.LENGTH_SHORT).show();
         });
-        triggersBody.addView(powerGemini);
+        diagBody.addView(copyAgentCmd);
 
-        TextView recoveryBuiltIn = supporting(
-                "Automatic recovery uses a transparent bridge Activity. If an active privileged logcat session is lost, the bridge briefly places the app UID in a foreground state so Android can present its own device-log access confirmation.");
-        recoveryBuiltIn.setTextColor(success);
-        triggersBody.addView(recoveryBuiltIn, margins(0, 10, 0, 10));
+        MaterialButton copyPc = outlinedButton("Copy PC one-shot setup");
+        copyPc.setOnClickListener(v -> copy("ColorGoogle one-shot", SetupCommands.pcOneShot(getPackageName())));
+        diagBody.addView(copyPc, margins(0, 8, 0, 0));
 
-        TextView assistantTransportDesc = supporting(
-                "Both stable routes use the same delay and haptic settings, then call the Android " +
-                "VoiceInteractionManager binder interface. Power requests the active Assistant voice session; " +
-                "Home/gesture sends the CTS-specific invocation bundle.");
-        triggersBody.addView(assistantTransportDesc, margins(0, 6, 0, 10));
-
-        TextView auraDesc = supporting(
-                "Activation feedback uses bundled local PCM audio cues after a successful " +
-                "request. No activation audio is downloaded or streamed.");
-        triggersBody.addView(auraDesc, margins(0, 0, 0, 10));
-
-        triggers.addView(triggersBody);
-        root.addView(triggers, margins(0, 0, 0, 14));
-
-        MaterialCardView shell = sectionCard();
-        LinearLayout shellBody = sectionBody();
-
-        shellBody.addView(text("Privileged setup", 20, onSurface, Typeface.BOLD));
-
-        TextView shellDesc = supporting(
-                "Re-run privileged setup to restore READ_LOGS and reapply the configured AppOps/background-execution settings.");
-        shellBody.addView(shellDesc, margins(0, 4, 0, 12));
-
-        MaterialButton rerun = filledTonalButton("Run again with Shizuku");
+        MaterialButton rerun = outlinedButton("Run legacy Shizuku setup");
         rerun.setOnClickListener(v -> bootstrap.runNow());
-        shellBody.addView(rerun);
-
-        MaterialButton copyPc = outlinedButton("Copy PC one-shot");
-        copyPc.setOnClickListener(v -> copy(
-                "ColorGoogle one-shot",
-                SetupCommands.pcOneShot(getPackageName())));
-        shellBody.addView(copyPc, margins(0, 8, 0, 0));
-
-        shellBody.addView(miniTitle("Last command execution"), margins(0, 16, 0, 4));
-
-        commandTimeView = supporting(formatLastExecutionTime());
-        commandTimeView.setTextColor(onSurface);
-        shellBody.addView(commandTimeView, margins(0, 0, 0, 8));
-
-        shellBody.addView(miniTitle("Last shell result"), margins(0, 4, 0, 4));
-
-        commandLogView = text(
-                bootstrap.getLastCommandLog(),
-                11,
-                onSurfaceVariant,
-                Typeface.NORMAL);
-        commandLogView.setTypeface(Typeface.MONOSPACE);
-        commandLogView.setTextIsSelectable(true);
-        commandLogView.setPadding(dp(14), dp(12), dp(14), dp(12));
-        commandLogView.setBackground(roundRect(surfaceContainerHigh, 18));
-        shellBody.addView(commandLogView);
-
-        MaterialButton copyLog = outlinedButton("Copy result");
-        copyLog.setOnClickListener(v -> copy(
-                "ColorGoogle shell result",
-                commandLogView.getText().toString()));
-        shellBody.addView(copyLog, margins(0, 8, 0, 0));
-
-        shell.addView(shellBody);
-        root.addView(shell, margins(0, 0, 0, 14));
-
-        MaterialCardView maintenance = sectionCard();
-        LinearLayout maintenanceBody = sectionBody();
-
-        maintenanceBody.addView(text("Maintenance", 20, onSurface, Typeface.BOLD));
-
-        TextView mDesc = supporting(
-                "Reset only the OEM settings confirmations stored by ColorGoogle.");
-        maintenanceBody.addView(mDesc, margins(0, 4, 0, 12));
+        diagBody.addView(rerun, margins(0, 8, 0, 0));
 
         MaterialButton reset = outlinedButton("Reset manual confirmations");
         reset.setOnClickListener(v -> {
@@ -1239,10 +1280,30 @@ protected void onStop() {
             refreshAll();
             showTab(TAB_SETUP);
         });
-        maintenanceBody.addView(reset);
+        diagBody.addView(reset, margins(0, 8, 0, 14));
 
-        maintenance.addView(maintenanceBody);
-        root.addView(maintenance);
+        diagBody.addView(miniTitle("Last shell execution"), margins(0, 4, 0, 4));
+        commandTimeView = supporting(formatLastExecutionTime());
+        commandTimeView.setTextColor(onSurface);
+        diagBody.addView(commandTimeView, margins(0, 0, 0, 6));
+
+        commandLogView = text(
+                bootstrap.getLastCommandLog(),
+                11,
+                onSurfaceVariant,
+                Typeface.NORMAL);
+        commandLogView.setTypeface(Typeface.MONOSPACE);
+        commandLogView.setTextIsSelectable(true);
+        commandLogView.setPadding(dp(14), dp(12), dp(14), dp(12));
+        commandLogView.setBackground(roundRect(surfaceContainerHigh, 18));
+        diagBody.addView(commandLogView);
+
+        MaterialButton copyLog = outlinedButton("Copy shell log");
+        copyLog.setOnClickListener(v -> copy("ColorGoogle shell result", commandLogView.getText().toString()));
+        diagBody.addView(copyLog, margins(0, 8, 0, 0));
+
+        diag.addView(diagBody);
+        root.addView(diag, margins(0, 0, 0, 14));
 
         scroll.addView(root);
         return scroll;
@@ -1506,10 +1567,12 @@ protected void onStop() {
     private View buildWirelessRecoveryCard() {
         MaterialCardView card = sectionCard();
         LinearLayout body = sectionBody();
-        body.addView(text("Wireless ADB recovery", 20, onSurface, Typeface.BOLD));
-        body.addView(supporting("After pairing, the phone can restart a stopped agent. With WRITE_SECURE_SETTINGS and USB debugging enabled, ColorGoogle can briefly toggle wireless debugging on during recovery and turn it right back off."));
+        body.addView(text("Auto-recovery & boot", 20, onSurface, Typeface.BOLD));
+        body.addView(supporting("Keeps the helper and Gemini alive across reboots while wireless debugging stays off (keep USB debugging on)."),
+                margins(0, 4, 0, 10));
+
         wirelessToggle = new MaterialSwitch(this);
-        wirelessToggle.setText("Recover automatically when the agent exits");
+        wirelessToggle.setText(tr("Recover automatically when agent exits"));
         wirelessToggle.setTextColor(onSurface);
         wirelessToggle.setOnCheckedChangeListener((button, enabled) -> {
             if (wirelessRendering) return;
@@ -1517,64 +1580,97 @@ protected void onStop() {
             wirelessRequest("enable", data);
         });
         body.addView(wirelessToggle);
+
         autoWifiAdbToggle = new MaterialSwitch(this);
-        autoWifiAdbToggle.setText("Auto-toggle wireless debugging during recovery");
+        autoWifiAdbToggle.setText(tr("Auto-toggle wireless debugging"));
         autoWifiAdbToggle.setTextColor(onSurface);
         autoWifiAdbToggle.setOnCheckedChangeListener((button, enabled) -> {
             if (wirelessRendering) return;
             Bundle data = new Bundle(); data.putBoolean("enabled", enabled);
             wirelessRequest("set_auto_wifi_adb", data);
         });
-        body.addView(autoWifiAdbToggle);
+        body.addView(autoWifiAdbToggle, margins(0, 2, 0, 0));
+
+        MaterialSwitch tailscaleBoot = new MaterialSwitch(this);
+        tailscaleBoot.setText(tr("Auto-connect Tailscale on boot"));
+        tailscaleBoot.setTextColor(onSurface);
+        tailscaleBoot.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(BootNotificationListener.PREF_BOOT_AUTO_TAILSCALE, false));
+        tailscaleBoot.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(PREFS, MODE_PRIVATE)
+                        .edit().putBoolean(BootNotificationListener.PREF_BOOT_AUTO_TAILSCALE, checked).apply());
+        body.addView(tailscaleBoot, margins(0, 2, 0, 0));
+
         wirelessStatus = supporting("Reading recovery status…");
-        body.addView(wirelessStatus, margins(0, 8, 0, 8));
-        MaterialButton selfProvision = compactButton("Auto-provision ColorOS 17 (No PC)");
+        wirelessStatus.setPadding(dp(12), dp(10), dp(12), dp(10));
+        wirelessStatus.setBackground(roundRect(surfaceContainerHigh, 14));
+        body.addView(wirelessStatus, margins(0, 10, 0, 12));
+
+        MaterialButton selfProvision = filledTonalButton("Auto-provision ColorOS 17 (No PC)");
         selfProvision.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("ColorOS 17 self-provisioning")
-                .setMessage("Uses your local wireless ADB pairing to grant READ_LOGS & WRITE_SECURE_SETTINGS, enable the instant boot listener, disable competing Breeno overlays, and disable the 7-day ADB pairing timeout.\n\nBefore running:\n1. Pair ColorGoogle above.\n2. Temporarily turn ON 'Disable system optimization' in Developer options (turn it back OFF right after).\n3. Keep Wireless debugging ON during this step.")
+                .setMessage("Uses your local wireless ADB pairing to grant READ_LOGS & WRITE_SECURE_SETTINGS, enable the instant boot listener, disable competing Breeno overlays, and disable the 7-day ADB timeout.\n\nBefore running:\n1. Pair ColorGoogle once.\n2. Temporarily turn ON 'Disable system optimization' in Developer options (turn it back OFF right after).\n3. Keep Wireless debugging ON during this step.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Run now", (d, w) -> {
                     wirelessRequest("self_provision", null);
                     new android.os.Handler(android.os.Looper.getMainLooper())
                             .postDelayed(() -> wirelessRequest("status", null), 4500L);
                 }).show());
-        body.addView(selfProvision, margins(0, 6, 0, 0));
-        MaterialButton pair = compactButton("Start pairing");
+        body.addView(selfProvision);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton pair = outlinedButton("Pair wireless ADB");
         pair.setOnClickListener(v -> {
             if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
-                Toast.makeText(this, "Allow ColorGoogle notifications first so you can reply with the code while the system pairing window stays open.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Allow ColorGoogle notifications first so you can reply with the pairing code.", Toast.LENGTH_LONG).show();
                 startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
                 return;
             }
             wirelessRequest("prepare_pair", null);
-            Toast.makeText(this, "Open Wireless debugging → Pair device with pairing code. Expand the ColorGoogle notification and reply with the 6-digit code.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Open Wireless debugging → Pair device with pairing code, then reply to ColorGoogle's notification.", Toast.LENGTH_LONG).show();
             openWirelessSettings();
         });
-        body.addView(pair, margins(0, 6, 0, 0));
-        MaterialButton settings = compactButton("Wireless debugging settings");
-        settings.setOnClickListener(v -> openWirelessSettings());
-        body.addView(settings, margins(0, 6, 0, 0));
-        MaterialButton retry = compactButton("Retry recovery");
-        retry.setOnClickListener(v -> wirelessRequest("retry", null));
-        body.addView(retry, margins(0, 6, 0, 0));
-        MaterialButton listenerSettings = compactButton("Notification access (instant boot)");
-        listenerSettings.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "Open Settings → Special app access → Notification access.", Toast.LENGTH_LONG).show();
-            }
-        });
-        body.addView(listenerSettings, margins(0, 6, 0, 0));
-        MaterialButton forget = compactButton("Delete local pairing key");
-        forget.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Delete the ColorGoogle pairing key?")
-                .setMessage("Recovery will be disabled. You can also remove the ColorGoogle entry in system wireless debugging settings. Pair again before using recovery.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete", (d, w) -> wirelessRequest("forget", null)).show());
-        body.addView(forget, margins(0, 6, 0, 0));
-        card.addView(body); return card;
+        MaterialButton more = outlinedButton("More…");
+        more.setOnClickListener(v -> showWirelessMoreMenu());
+        LinearLayout.LayoutParams pairLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
+        pairLp.setMarginEnd(dp(8));
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
+        actionRow.addView(pair, pairLp);
+        actionRow.addView(more, moreLp);
+        body.addView(actionRow, margins(0, 8, 0, 0));
+
+        card.addView(body);
+        return card;
+    }
+
+    private void showWirelessMoreMenu() {
+        String[] items = {
+                "Retry recovery now",
+                "Wireless debugging settings",
+                "Notification access (instant boot)",
+                "Delete local pairing key"
+        };
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Recovery options")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) wirelessRequest("retry", null);
+                    else if (which == 1) openWirelessSettings();
+                    else if (which == 2) {
+                        try {
+                            startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                        } catch (Exception e) {
+                            Toast.makeText(this, "Open Settings → Special app access → Notification access.", Toast.LENGTH_LONG).show();
+                        }
+                    } else if (which == 3) {
+                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                                .setTitle("Delete the ColorGoogle pairing key?")
+                                .setMessage("Recovery will be disabled until you pair again.")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Delete", (d2, w2) -> wirelessRequest("forget", null)).show();
+                    }
+                }).show();
     }
 
     private View buildBootCompanionsCard() {
@@ -1692,11 +1788,11 @@ protected void onStop() {
                 desktopSearchBusy = false;
                 if (isDestroyed()) return;
                 desktopSearchRendering = true;
-                desktopSearchToggle.setChecked(checked);
+                if (desktopSearchToggle != null) desktopSearchToggle.setChecked(checked);
                 desktopSearchRendering = false;
-                desktopSearchToggle.setEnabled(true);
-                desktopSearchStatus.setText(status);
-                assistantDiagnosticsStatus.setText(assistantSummary);
+                if (desktopSearchToggle != null) desktopSearchToggle.setEnabled(true);
+                if (desktopSearchStatus != null) desktopSearchStatus.setText(status);
+                if (assistantDiagnosticsStatus != null) assistantDiagnosticsStatus.setText(assistantSummary);
                 assistantDiagnosticsChinese = assistantChinese;
             });
         });
@@ -3796,6 +3892,8 @@ private void addStep3(LinearLayout root) {
     }
 
     private void showTabInternal(int tab, boolean syncBottomNavigation) {
+        if (tab == TAB_BETA) tab = TAB_SETUP;
+        if (tab == TAB_SUPPORT) tab = TAB_ABOUT;
         if (!isKnownTab(tab)) {
             tab = TAB_SETUP;
         }
@@ -3808,16 +3906,16 @@ private void addStep3(LinearLayout root) {
         View incoming = pageForTab(tab);
 
         setupPage.animate().cancel();
-        advancedPage.animate().cancel();
-        betaPage.animate().cancel();
-        supportPage.animate().cancel();
-        aboutPage.animate().cancel();
+        if (advancedPage != null) advancedPage.animate().cancel();
+        if (betaPage != null) betaPage.animate().cancel();
+        if (supportPage != null) supportPage.animate().cancel();
+        if (aboutPage != null) aboutPage.animate().cancel();
 
         setupPage.setVisibility(tab == TAB_SETUP ? View.VISIBLE : View.GONE);
-        advancedPage.setVisibility(tab == TAB_ADVANCED ? View.VISIBLE : View.GONE);
-        betaPage.setVisibility(tab == TAB_BETA ? View.VISIBLE : View.GONE);
-        supportPage.setVisibility(tab == TAB_SUPPORT ? View.VISIBLE : View.GONE);
-        aboutPage.setVisibility(tab == TAB_ABOUT ? View.VISIBLE : View.GONE);
+        if (advancedPage != null) advancedPage.setVisibility(tab == TAB_ADVANCED ? View.VISIBLE : View.GONE);
+        if (betaPage != null) betaPage.setVisibility(View.GONE);
+        if (supportPage != null) supportPage.setVisibility(View.GONE);
+        if (aboutPage != null) aboutPage.setVisibility(tab == TAB_ABOUT ? View.VISIBLE : View.GONE);
 
         boolean slowMotion = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_BETA_SLOW_ANIMATIONS,
@@ -3869,16 +3967,12 @@ private void addStep3(LinearLayout root) {
     private boolean isKnownTab(int tab) {
         return tab == TAB_SETUP
                 || tab == TAB_ADVANCED
-                || tab == TAB_BETA
-                || tab == TAB_SUPPORT
                 || tab == TAB_ABOUT;
     }
 
     private View pageForTab(int tab) {
         if (tab == TAB_SETUP) return setupPage;
         if (tab == TAB_ADVANCED) return advancedPage;
-        if (tab == TAB_BETA) return betaPage;
-        if (tab == TAB_SUPPORT) return supportPage;
         if (tab == TAB_ABOUT) return aboutPage;
         return null;
     }

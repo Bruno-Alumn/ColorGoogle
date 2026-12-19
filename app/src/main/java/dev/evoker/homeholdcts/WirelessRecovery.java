@@ -388,6 +388,7 @@ final class WirelessRecovery {
         String assistant = SetupCommands.GOOGLE_ASSISTANT_SERVICE;
         return "pm grant " + pkg + " android.permission.READ_LOGS 2>&1 || true; "
                 + "pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS 2>&1 || true; "
+                + "cmd appops set " + pkg + " SYSTEM_ALERT_WINDOW allow 2>&1 || true; "
                 + "cmd notification allow_listener " + listener + " 2>&1 || true; "
                 + "settings --user 0 put secure assistant " + assistant + " 2>&1 || true; "
                 + "settings --user 0 put secure voice_interaction_service " + assistant + " 2>&1 || true; "

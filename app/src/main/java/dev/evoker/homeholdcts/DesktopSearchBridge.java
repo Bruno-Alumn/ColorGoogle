@@ -13,9 +13,15 @@ import android.os.IBinder;
 public final class DesktopSearchBridge extends ContentProvider {
     static final String AUTHORITY = "dev.evoker.homeholdcts.desktopsearch";
     static final String PREF = "desktop_search_google";
+    private static final String PREF_LAST_CTRL_ID = "last_controller_identity";
+    private static final String PREF_LAST_CTRL_PID = "last_controller_pid";
     static volatile IDesktopSearchAgent agent;
     private static IBinder lastController;
     private static String lastControllerIdentity = "";
+
+    private static boolean isProcessAlive(int pid) {
+        return pid > 0 && new java.io.File("/proc/" + pid).exists();
+    }
 
     @Override public boolean onCreate() { return true; }
 
@@ -47,11 +53,32 @@ public final class DesktopSearchBridge extends ContentProvider {
             } else if ("remember_controller".equals(method)) {
                 lastController = extras == null ? null : extras.getBinder("controller");
                 lastControllerIdentity = extras == null ? "" : extras.getString("identity", "");
+                int callerPid = Binder.getCallingPid();
+                long idToken = Binder.clearCallingIdentity();
+                try {
+                    getContext().getSharedPreferences(MainActivity.PREFS, 0).edit()
+                            .putString(PREF_LAST_CTRL_ID, lastControllerIdentity)
+                            .putInt(PREF_LAST_CTRL_PID, lastControllerIdentity.isEmpty() ? -1 : callerPid)
+                            .apply();
+                } finally { Binder.restoreCallingIdentity(idToken); }
                 out.putBoolean("saved", true);
             } else if ("dead_controller".equals(method)) {
                 // isBinderAlive alone may be cached until this particular proxy transacts.
-                if (lastController != null && !lastController.pingBinder())
+                if (lastController != null && !lastController.pingBinder()) {
                     out.putString("identity", lastControllerIdentity);
+                } else if (lastController == null) {
+                    // Survive app updates / process restarts: if our own previous agent PID is gone,
+                    // its stale binder in ActivityManager is dead and safe to reclaim.
+                    long idToken = Binder.clearCallingIdentity();
+                    try {
+                        android.content.SharedPreferences sp = getContext().getSharedPreferences(MainActivity.PREFS, 0);
+                        String savedId = sp.getString(PREF_LAST_CTRL_ID, "");
+                        int savedPid = sp.getInt(PREF_LAST_CTRL_PID, -1);
+                        if (!savedId.isEmpty() && savedPid > 0 && !isProcessAlive(savedPid)) {
+                            out.putString("identity", savedId);
+                        }
+                    } finally { Binder.restoreCallingIdentity(idToken); }
+                }
             } else if ("status".equals(method)) {
                 IDesktopSearchAgent current = agent;
                 boolean connected = false;

@@ -823,6 +823,13 @@ public final class DesktopSearchAgent {
             if (lock == null) throw new IllegalStateException("Agent already running");
             AgentDiagnostics.shell("START group=" + AgentDiagnostics.group() + " adbdPid=" + command("/system/bin/pidof", "adbd").trim());
             DesktopSearchAgent agent = new DesktopSearchAgent();
+            Thread shutdownHook = new Thread(() -> {
+                try {
+                    agent.lifecycle.stop();
+                    agent.detach();
+                } catch (Throwable ignored) {}
+            }, "ColorGoogle-Shutdown");
+            Runtime.getRuntime().addShutdownHook(shutdownHook);
             try {
                 while (agent.lifecycle.state() != AgentLifecycle.State.STOPPING) {
                     if (agent.cleanupNeeded) agent.detach();
@@ -843,6 +850,7 @@ public final class DesktopSearchAgent {
                     Thread.sleep(1000);
                 }
             } finally {
+                try { Runtime.getRuntime().removeShutdownHook(shutdownHook); } catch (Throwable ignored) {}
                 agent.lifecycle.stop();
                 agent.detach();
                 agent.launches.shutdownNow();
